@@ -1,0 +1,216 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isValidProduct(data) {
+      return data is map
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 200
+        && data.module in ['snack', 'billetterie']
+        && data.categoryId is string && data.categoryId.size() <= 128
+        && data.price is number
+        && data.isAvailable is bool
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500000))
+        && (!('optionGroupIds' in data) || (data.optionGroupIds is list && data.optionGroupIds.size() <= 50))
+        && (!('bundleComponents' in data) || (data.bundleComponents is list && data.bundleComponents.size() <= 50))
+        && (!('isFormula' in data) || data.isFormula is bool)
+        && (!('formulaSteps' in data) || (data.formulaSteps is list && data.formulaSteps.size() <= 20))
+        && (!('snackStockMode' in data) || data.snackStockMode in ['auto', 'no_stock', 'manual_supply'])
+        && (!('manualUnit' in data) || (data.manualUnit is string && data.manualUnit.size() <= 40))
+        && (!('linkedSupplyProductId' in data) || (data.linkedSupplyProductId is string && data.linkedSupplyProductId.size() <= 128));
+    }
+
+    function isValidCategory(data) {
+      return data is map
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && data.module in ['snack', 'billetterie']
+        && data.color is string && data.color.size() <= 40
+        && data.order is number
+        && (!('isHidden' in data) || data.isHidden is bool);
+    }
+
+    function isValidOptionGroup(data) {
+      return data is map
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && data.type in ['single', 'multiple']
+        && data.options is list && data.options.size() <= 100;
+    }
+
+    function isValidOrder(data) {
+      return data is map
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.orderNumber is number
+        && data.timestamp is string && data.timestamp.size() <= 64
+        && data.items is list && data.items.size() <= 200
+        && data.total is number
+        && data.paymentMethod is string && data.paymentMethod.size() <= 64
+        && (!('sellerName' in data) || (data.sellerName is string && data.sellerName.size() <= 120))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+        && (!('invoiceNumber' in data) || (data.invoiceNumber is string && data.invoiceNumber.size() <= 100))
+        && (!('invoiceCustomerFirstName' in data) || (data.invoiceCustomerFirstName is string && data.invoiceCustomerFirstName.size() <= 120))
+        && (!('invoiceCustomerLastName' in data) || (data.invoiceCustomerLastName is string && data.invoiceCustomerLastName.size() <= 120))
+        && (!('invoiceCustomerName' in data) || (data.invoiceCustomerName is string && data.invoiceCustomerName.size() <= 200))
+        && (!('invoiceCustomerEmail' in data) || (data.invoiceCustomerEmail is string && data.invoiceCustomerEmail.size() <= 200))
+        && (!('invoiceCustomerAddress' in data) || (data.invoiceCustomerAddress is string && data.invoiceCustomerAddress.size() <= 500))
+        && (!('invoiceSentAt' in data) || (data.invoiceSentAt is string && data.invoiceSentAt.size() <= 64));
+    }
+
+    function isValidSupplier(data) {
+      return data is map
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 150;
+    }
+
+    function isValidDelivery(data) {
+      return data is map
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.date is string && data.date.size() <= 64
+        && data.supplierName is string && data.supplierName.size() <= 150
+        && data.items is list && data.items.size() <= 300
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidShoppingItem(data) {
+      return data is map
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.productName is string && data.productName.size() <= 200
+        && data.quantityNeeded is number;
+    }
+
+    function isValidInventory(data) {
+      return data is map
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.date is string && data.date.size() <= 64
+        && data.items is list && data.items.size() <= 500
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidStockOutflow(data) {
+      return data is map
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.date is string && data.date.size() <= 64
+        && data.productId is string && data.productId.size() <= 128
+        && data.quantity is number
+        && data.reason is string && data.reason.size() <= 120
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidVatRate(data) {
+      return data is map
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.rate is number
+        && data.label is string && data.label.size() <= 200;
+    }
+
+    function isValidSeasonPass(data) {
+      return data is map
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.passNumber is string && data.passNumber.size() > 0 && data.passNumber.size() <= 64
+        && data.qrPayload is string && data.qrPayload.size() > 0 && data.qrPayload.size() <= 200
+        && data.firstName is string && data.firstName.size() > 0 && data.firstName.size() <= 120
+        && data.lastName is string && data.lastName.size() > 0 && data.lastName.size() <= 120
+        && data.status in ['active', 'suspended', 'expired']
+        && data.visits is list && data.visits.size() <= 2000
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500000))
+        && (!('seasonYear' in data) || (data.seasonYear is number && data.seasonYear >= 2020 && data.seasonYear <= 2100))
+        && (!('seasonLabel' in data) || (data.seasonLabel is string && data.seasonLabel.size() <= 120))
+        && (!('tariffId' in data) || (data.tariffId is string && data.tariffId.size() <= 128))
+        && (!('tariffName' in data) || (data.tariffName is string && data.tariffName.size() <= 200))
+        && (!('tariffPrice' in data) || data.tariffPrice is number)
+        && (!('validFrom' in data) || (data.validFrom is string && data.validFrom.size() <= 64))
+        && (!('validUntil' in data) || (data.validUntil is string && data.validUntil.size() <= 64))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000));
+    }
+
+    match /products/{productId} {
+      allow read: if true;
+      allow create, update: if isValidId(productId) && isValidProduct(incoming());
+      allow delete: if isValidId(productId);
+    }
+
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow create, update: if isValidId(categoryId) && isValidCategory(incoming());
+      allow delete: if isValidId(categoryId);
+    }
+
+    match /option_groups/{groupId} {
+      allow read: if true;
+      allow create, update: if isValidId(groupId) && isValidOptionGroup(incoming());
+      allow delete: if isValidId(groupId);
+    }
+
+    match /orders/{orderId} {
+      allow read: if true;
+      allow create, update: if isValidId(orderId) && isValidOrder(incoming());
+      allow delete: if isValidId(orderId);
+    }
+
+    match /suppliers/{supplierId} {
+      allow read: if true;
+      allow create, update: if isValidId(supplierId) && isValidSupplier(incoming());
+      allow delete: if isValidId(supplierId);
+    }
+
+    match /deliveries/{deliveryId} {
+      allow read: if true;
+      allow create, update: if isValidId(deliveryId) && isValidDelivery(incoming());
+      allow delete: if isValidId(deliveryId);
+    }
+
+    match /shopping_list/{itemId} {
+      allow read: if true;
+      allow create, update: if isValidId(itemId) && isValidShoppingItem(incoming());
+      allow delete: if isValidId(itemId);
+    }
+
+    match /inventories/{inventoryId} {
+      allow read: if true;
+      allow create, update: if isValidId(inventoryId) && isValidInventory(incoming());
+      allow delete: if isValidId(inventoryId);
+    }
+
+    match /stock_outflows/{outflowId} {
+      allow read: if true;
+      allow create, update: if isValidId(outflowId) && isValidStockOutflow(incoming());
+      allow delete: if isValidId(outflowId);
+    }
+
+    match /vat_rates/{rateId} {
+      allow read: if true;
+      allow create, update: if isValidId(rateId) && isValidVatRate(incoming());
+      allow delete: if isValidId(rateId);
+    }
+
+    match /season_passes/{passId} {
+      allow read: if true;
+      allow create, update: if isValidId(passId) && isValidSeasonPass(incoming());
+      allow delete: if isValidId(passId);
+    }
+
+    match /settings/{docId} {
+      allow read: if docId in ['park_attendance', 'ticket_config', 'pos_config'];
+      allow create, update: if docId in ['park_attendance', 'ticket_config', 'pos_config'] && incoming() is map;
+    }
+
+    match /system/{docId} {
+      allow read: if docId == 'connection_test';
+      allow create, update: if docId == 'connection_test' && incoming() is map;
+    }
+  }
+}

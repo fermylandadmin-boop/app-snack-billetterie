@@ -1,0 +1,10 @@
+{
+  "name": "Aurora Studio - Web & Firebase Hosting",
+  "description": "Site web moderne haute performance prêt pour un déploiement immédiat sur Firebase Hosting, avec guide interactif et configuration optimisée.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

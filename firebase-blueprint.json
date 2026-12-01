@@ -1,0 +1,302 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Article de vente pour le snack ou la billetterie du parc avec support des formules composées et surveillance de stock",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 200 },
+        "module": { "type": "string", "enum": ["snack", "billetterie"] },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "price": { "type": "number" },
+        "vatRate": { "type": "number" },
+        "color": { "type": "string", "maxLength": 40 },
+        "isAvailable": { "type": "boolean" },
+        "stock": { "type": "number" },
+        "trackStock": { "type": "boolean" },
+        "optionGroupIds": { "type": "array" },
+        "imageUrl": { "type": "string", "maxLength": 500000 },
+        "isSavory": { "type": "boolean" },
+        "isFormula": { "type": "boolean" },
+        "formulaSteps": { "type": "array" },
+        "isBundle": { "type": "boolean" },
+        "bundleComponents": { "type": "array" },
+        "autoAddToShoppingList": { "type": "boolean" },
+        "manualCount": { "type": "number" },
+        "snackStockMode": { "type": "string", "enum": ["auto", "no_stock", "manual_supply"] },
+        "manualUnit": { "type": "string", "maxLength": 40 },
+        "linkedSupplyProductId": { "type": "string", "maxLength": 128 },
+        "visitorsPerUnit": { "type": "number" }
+      },
+      "required": ["id", "name", "module", "categoryId", "price", "isAvailable"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Catégorie de produits pour le snack ou la billetterie",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "module": { "type": "string", "enum": ["snack", "billetterie"] },
+        "color": { "type": "string", "maxLength": 40 },
+        "order": { "type": "number" },
+        "isHidden": { "type": "boolean" }
+      },
+      "required": ["id", "name", "module", "color", "order"]
+    },
+    "ProductOptionGroup": {
+      "title": "ProductOptionGroup",
+      "description": "Groupe d'options pour les produits du snack ou billetterie",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "module": { "type": "string", "enum": ["snack", "billetterie"] },
+        "type": { "type": "string", "enum": ["single", "multiple"] },
+        "options": { "type": "array" }
+      },
+      "required": ["id", "name", "type", "options"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Ticket de caisse ou vente réalisée avec support multi-paiements, bipper, Billetweb et KDS cuisine",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "orderNumber": { "type": "number" },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "items": { "type": "array" },
+        "total": { "type": "number" },
+        "module": { "type": "string", "enum": ["snack", "billetterie"] },
+        "sellerName": { "type": "string", "maxLength": 120 },
+        "paymentMethod": { "type": "string", "maxLength": 64 },
+        "splitPayments": { "type": "array" },
+        "amountTendered": { "type": "number" },
+        "changeGiven": { "type": "number" },
+        "discountPercent": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "discountName": { "type": "string", "maxLength": 120 },
+        "pagerNumber": { "type": "string", "maxLength": 50 },
+        "hasSavory": { "type": "boolean" },
+        "kitchenStatus": { "type": "string", "enum": ["pending", "preparing", "ready", "delivered"] },
+        "kitchenReadyAt": { "type": "string", "maxLength": 64 },
+        "isRefunded": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "invoiceNumber": { "type": "string", "maxLength": 100 },
+        "invoiceCustomerFirstName": { "type": "string", "maxLength": 120 },
+        "invoiceCustomerLastName": { "type": "string", "maxLength": 120 },
+        "invoiceCustomerName": { "type": "string", "maxLength": 200 },
+        "invoiceCustomerEmail": { "type": "string", "maxLength": 200 },
+        "invoiceCustomerAddress": { "type": "string", "maxLength": 500 },
+        "invoiceSentAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "orderNumber", "timestamp", "items", "total", "paymentMethod"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Fiche fournisseur alimentaire ou boissons pour les commandes et réapprovisionnements",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 150 },
+        "contactName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 60 },
+        "email": { "type": "string", "maxLength": 150 },
+        "category": { "type": "string", "maxLength": 120 },
+        "deliveryDays": { "type": "string", "maxLength": 120 },
+        "minOrderAmount": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 1000 }
+      },
+      "required": ["id", "name"]
+    },
+    "Delivery": {
+      "title": "Delivery",
+      "description": "Bon d'arrivage ou de livraison de marchandises fournisseurs avec réapprovisionnement du stock",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 64 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 150 },
+        "invoiceOrNoteNumber": { "type": "string", "maxLength": 120 },
+        "items": { "type": "array" },
+        "totalCost": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "date", "supplierName", "items", "createdAt"]
+    },
+    "ShoppingListItem": {
+      "title": "ShoppingListItem",
+      "description": "Article présent sur la liste de courses ou de commande fournisseur",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 200 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 150 },
+        "quantityNeeded": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 60 },
+        "isPurchased": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "orderedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "productName", "quantityNeeded"]
+    },
+    "InventorySession": {
+      "title": "InventorySession",
+      "description": "Session d'inventaire physique des stocks du snack et du parc",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "items": { "type": "array" },
+        "totalAdjustedCount": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "date", "items", "createdAt"]
+    },
+    "StockOutflowRecord": {
+      "title": "StockOutflowRecord",
+      "description": "Sortie de stock exceptionnelle autorisée par code de sécurité",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 64 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 200 },
+        "quantity": { "type": "number" },
+        "reason": { "type": "string", "maxLength": 120 },
+        "reasonDetail": { "type": "string", "maxLength": 1000 },
+        "authorizedByCode": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "date", "productId", "quantity", "reason", "createdAt"]
+    },
+    "VatRateConfig": {
+      "title": "VatRateConfig",
+      "description": "Configuration des taux de TVA applicables aux produits du snack et de la billetterie",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "rate": { "type": "number" },
+        "label": { "type": "string", "maxLength": 200 },
+        "isDefault": { "type": "boolean" }
+      },
+      "required": ["id", "rate", "label"]
+    },
+    "PosSettingDocument": {
+      "title": "PosSettingDocument",
+      "description": "Paramètres globaux de la caisse (jauge parc, personnalisation tickets/factures/Billetweb/Pass Saison, calendrier journalier Haute/Basse saison Billetweb, imprimantes, règlements et remises)",
+      "type": "object",
+      "properties": {
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "billetwebRestrictionMode": { "type": "string", "enum": ["all", "custom"] },
+        "billetwebAcceptedEventIds": { "type": "array" },
+        "billetwebAcceptedTicketKeys": { "type": "array" },
+        "billetwebScheduleByDate": { "type": "object" },
+        "seasonPassEndDate": { "type": "string", "maxLength": 32 },
+        "seasonPassEndDatesByYear": { "type": "object" },
+        "seasonPassSeasonLabel": { "type": "string", "maxLength": 120 },
+        "seasonPassCardTitle": { "type": "string", "maxLength": 120 },
+        "seasonPassPrimaryColor": { "type": "string", "maxLength": 32 },
+        "seasonPassAccentColor": { "type": "string", "maxLength": 32 },
+        "seasonPassHeaderTextColor": { "type": "string", "maxLength": 32 },
+        "seasonPassBodyBgColor": { "type": "string", "maxLength": 32 },
+        "seasonPassLogoUrl": { "type": "string", "maxLength": 500000 },
+        "seasonPassTermsTitle": { "type": "string", "maxLength": 120 },
+        "seasonPassTermsText": { "type": "string", "maxLength": 4000 }
+      }
+    },
+    "SystemHealthDocument": {
+      "title": "SystemHealthDocument",
+      "description": "Document technique de vérification de connectivité Cloud Firestore",
+      "type": "object",
+      "properties": {
+        "ping": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "SeasonPass": {
+      "title": "SeasonPass",
+      "description": "Abonnement / Pass Saison nominatif valable jusqu'à la date de fin de saison paramétrée, avec photo, QR code imprimable recto-verso et historique des venues au parc",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "passNumber": { "type": "string", "maxLength": 64 },
+        "qrPayload": { "type": "string", "maxLength": 200 },
+        "firstName": { "type": "string", "maxLength": 120 },
+        "lastName": { "type": "string", "maxLength": 120 },
+        "photoUrl": { "type": "string", "maxLength": 500000 },
+        "seasonYear": { "type": "number" },
+        "seasonLabel": { "type": "string", "maxLength": 120 },
+        "tariffId": { "type": "string", "maxLength": 128 },
+        "tariffName": { "type": "string", "maxLength": 200 },
+        "tariffPrice": { "type": "number" },
+        "validFrom": { "type": "string", "maxLength": 64 },
+        "validUntil": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["active", "suspended", "expired"] },
+        "visits": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 1000 }
+      },
+      "required": ["id", "passNumber", "qrPayload", "firstName", "lastName", "status", "visits", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Catalogue des articles en vente et suivi des stocks"
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Catégories de l'espace snack et billetterie"
+    },
+    "/option_groups/{groupId}": {
+      "schema": { "$ref": "#/entities/ProductOptionGroup" },
+      "description": "Groupes d'options pour les produits"
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Historique des tickets et encaissements"
+    },
+    "/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Répertoire des fournisseurs du snack et du parc"
+    },
+    "/deliveries/{deliveryId}": {
+      "schema": { "$ref": "#/entities/Delivery" },
+      "description": "Historique des arrivages et réceptions de marchandises"
+    },
+    "/shopping_list/{itemId}": {
+      "schema": { "$ref": "#/entities/ShoppingListItem" },
+      "description": "Articles à commander ou acheter pour le réapprovisionnement"
+    },
+    "/inventories/{inventoryId}": {
+      "schema": { "$ref": "#/entities/InventorySession" },
+      "description": "Sessions d'inventaire physique et ajustement des stocks"
+    },
+    "/stock_outflows/{outflowId}": {
+      "schema": { "$ref": "#/entities/StockOutflowRecord" },
+      "description": "Journal des sorties de stock exceptionnelles avec code PIN"
+    },
+    "/vat_rates/{rateId}": {
+      "schema": { "$ref": "#/entities/VatRateConfig" },
+      "description": "Taux de TVA configurés et taux par défaut"
+    },
+    "/season_passes/{passId}": {
+      "schema": { "$ref": "#/entities/SeasonPass" },
+      "description": "Pass Saison nominatifs avec photo, QR code et statistiques des venues"
+    },
+    "/settings/{docId}": {
+      "schema": { "$ref": "#/entities/PosSettingDocument" },
+      "description": "Paramètres synchronisés (park_attendance, ticket_config, pos_config)"
+    },
+    "/system/{docId}": {
+      "schema": { "$ref": "#/entities/SystemHealthDocument" },
+      "description": "Diagnostic de connexion temps réel"
+    }
+  }
+}
