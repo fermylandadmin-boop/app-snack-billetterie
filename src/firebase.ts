@@ -70,6 +70,7 @@ export const FIREBASE_CONFIG_SUMMARY = {
   projectId: firebaseConfig.projectId,
   firestoreDatabaseId: resolvedDatabaseId || '(default)',
   authDomain: firebaseConfig.authDomain,
+  apiKey: firebaseConfig.apiKey,
 };
 
 export enum OperationType {

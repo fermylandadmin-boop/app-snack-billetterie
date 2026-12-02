@@ -330,7 +330,7 @@ export const PosHeader: React.FC<PosHeaderProps> = ({
               type="button"
               onClick={() => setShowQrModal(true)}
               className="min-h-[36px] px-2.5 py-1 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0"
-              title="Connecter mon téléphone avec un QR Code"
+              title="Connecter ma tablette ou téléphone avec un QR Code"
             >
               <Smartphone className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
             </button>
@@ -415,7 +415,7 @@ export const PosHeader: React.FC<PosHeaderProps> = ({
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <div>
                 <h3 className="text-sm font-extrabold text-slate-900">
-                  Accès rapide — Le Snack du Parc
+                  Accès rapide — FERMYLAND
                 </h3>
                 <p className="text-[11px] text-slate-500">
                   Cuisine, tickets en attente, jauge parc et administration

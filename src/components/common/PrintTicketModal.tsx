@@ -1,18 +1,19 @@
 import React, { useState } from 'react';
-import { CompletedOrder, TicketCustomizationConfig, PrinterTarget } from '../../types';
-import { Printer, X, Utensils, Ticket, Flame, Mail } from 'lucide-react';
+import { CompletedOrder, PrinterDeviceConfig, TicketCustomizationConfig, PrinterTarget } from '../../types';
+import { Printer, X, Utensils, Ticket, Flame, Mail, Wifi } from 'lucide-react';
 import { DEFAULT_TICKET_CONFIG } from '../../data/ticketConfig';
 import {
   generateSnackTicketHtml,
   generateBilletterieTicketHtml,
   generateKitchenTicketHtml,
-  triggerPrintContent,
 } from '../../utils/printUtils';
+import { dispatchPrintForTarget } from '../../services/printBridgeService';
 
 interface PrintTicketModalProps {
   order: CompletedOrder;
   config?: TicketCustomizationConfig;
   ticketConfig?: TicketCustomizationConfig;
+  printers?: PrinterDeviceConfig[];
   isOpen: boolean;
   initialTarget?: PrinterTarget;
   onClose: () => void;
@@ -24,6 +25,7 @@ export const PrintTicketModal: React.FC<PrintTicketModalProps> = ({
   order,
   config,
   ticketConfig,
+  printers = [],
   isOpen,
   initialTarget,
   onClose,
@@ -44,7 +46,11 @@ export const PrintTicketModal: React.FC<PrintTicketModalProps> = ({
       : 'snack');
 
   const [activeTarget, setActiveTarget] = useState<PrinterTarget>(defaultTarget);
-  const [printSuccess, setPrintSuccess] = useState(false);
+  const [printFeedback, setPrintFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [isPrinting, setIsPrinting] = useState(false);
+
+  const selectedPrinter = printers.find((p) => p.id === activeTarget);
+  const isWifiPrinter = selectedPrinter?.type === 'network' && Boolean(selectedPrinter?.ipAddress);
 
   const getTicketHtml = () => {
     switch (activeTarget) {
@@ -58,7 +64,9 @@ export const PrintTicketModal: React.FC<PrintTicketModalProps> = ({
     }
   };
 
-  const handlePrint = () => {
+  const handlePrint = async () => {
+    setIsPrinting(true);
+    setPrintFeedback(null);
     const html = getTicketHtml();
     const title =
       activeTarget === 'kitchen'
@@ -67,9 +75,25 @@ export const PrintTicketModal: React.FC<PrintTicketModalProps> = ({
         ? `Billet_${order.orderNumber}`
         : `Ticket_Snack_${order.orderNumber}`;
 
-    triggerPrintContent(html, title);
-    setPrintSuccess(true);
-    setTimeout(() => setPrintSuccess(false), 3000);
+    try {
+      const res = await dispatchPrintForTarget({
+        target: activeTarget,
+        printers,
+        ticketConfig: effectiveConfig,
+        order,
+        htmlContent: html,
+        title,
+      });
+      setPrintFeedback({ ok: res.ok, text: res.message });
+      setTimeout(() => setPrintFeedback(null), 4000);
+    } catch (err: unknown) {
+      setPrintFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : "Erreur lors de l'envoi à l'imprimante.",
+      });
+    } finally {
+      setIsPrinting(false);
+    }
   };
 
   const hasSavoryItems = order.hasSavory || order.items.some((i) => i.product.isSavory);
@@ -186,6 +210,19 @@ export const PrintTicketModal: React.FC<PrintTicketModalProps> = ({
           </div>
         </div>
 
+        {printFeedback && (
+          <div
+            className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 shrink-0 ${
+              printFeedback.ok
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-rose-50 border-rose-200 text-rose-800'
+            }`}
+          >
+            <Wifi className="w-4 h-4 shrink-0" />
+            <span>{printFeedback.text}</span>
+          </div>
+        )}
+
         {/* BOTTOM ACTION BUTTONS */}
         <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 border-t border-slate-200 shrink-0">
           {handleOpenInvoice ? (
@@ -215,12 +252,21 @@ export const PrintTicketModal: React.FC<PrintTicketModalProps> = ({
 
             <button
               type="button"
+              disabled={isPrinting}
               onClick={handlePrint}
-              className="flex-2 sm:flex-initial min-h-[44px] px-5 py-2.5 text-xs font-black bg-slate-900 hover:bg-slate-800 text-white rounded-xl shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
+              className="flex-2 sm:flex-initial min-h-[44px] px-5 py-2.5 text-xs font-black bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white rounded-xl shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Printer className="w-4 h-4 text-amber-400 shrink-0" />
+              {isWifiPrinter ? (
+                <Wifi className="w-4 h-4 text-emerald-400 shrink-0" />
+              ) : (
+                <Printer className="w-4 h-4 text-amber-400 shrink-0" />
+              )}
               <span>
-                {printSuccess ? 'Impression lancée !' : `Imprimer (${activeTarget.toUpperCase()})`}
+                {isPrinting
+                  ? 'Envoi Wi-Fi...'
+                  : isWifiPrinter
+                  ? `Imprimer en Wi-Fi (${activeTarget.toUpperCase()})`
+                  : `Imprimer (${activeTarget.toUpperCase()})`}
               </span>
             </button>
           </div>

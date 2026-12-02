@@ -19,6 +19,7 @@ import { PrintTicketModal } from './components/common/PrintTicketModal';
 import { SendInvoiceModal } from './components/common/SendInvoiceModal';
 import { AdminPinModal } from './components/common/AdminPinModal';
 import { TestModeBanner } from './components/common/TestModeBanner';
+import { OfflineIndicator } from './components/common/OfflineIndicator';
 import { CreateSeasonPassPosModal } from './components/pos/CreateSeasonPassPosModal';
 import {
   findMatchingSeasonPass,
@@ -82,15 +83,16 @@ import {
 } from './data/discounts';
 import {
   DEFAULT_TICKET_CONFIG,
-  DEFAULT_PRINTERS
+  DEFAULT_PRINTERS,
+  normalizeLegacyParkDefaults,
 } from './data/ticketConfig';
 import {
   generateSnackTicketHtml,
   generateBilletterieTicketHtml,
   generateKitchenTicketHtml,
-  triggerPrintContent,
   getVisibleSelectedOptions
 } from './utils/printUtils';
+import { dispatchPrintForTarget } from './services/printBridgeService';
 import {
   testFirestoreConnection,
   subscribeToFirestoreErrors,
@@ -372,7 +374,8 @@ export default function App() {
     const saved = localStorage.getItem('pos_ticket_config');
     if (saved) {
       try {
-        return { ...DEFAULT_TICKET_CONFIG, ...JSON.parse(saved) };
+        const merged = { ...DEFAULT_TICKET_CONFIG, ...JSON.parse(saved) };
+        return normalizeLegacyParkDefaults(merged).config;
       } catch {
         return DEFAULT_TICKET_CONFIG;
       }
@@ -779,13 +782,20 @@ export default function App() {
         subscribeToTicketConfig(
           (cloudConfig) => {
             if (!isMounted || !cloudConfig) return;
-            setTicketConfig((prev) => ({
+            const merged = {
               ...DEFAULT_TICKET_CONFIG,
-              ...prev,
               ...cloudConfig,
               billetwebScheduleByDate: cloudConfig.billetwebScheduleByDate || {},
               seasonPassEndDatesByYear: cloudConfig.seasonPassEndDatesByYear,
+            };
+            const { config: normalized, migrated } = normalizeLegacyParkDefaults(merged);
+            setTicketConfig((prev) => ({
+              ...prev,
+              ...normalized,
             }));
+            if (migrated) {
+              saveTicketConfigToFirestore(normalized).catch(console.error);
+            }
           },
           markOfflineWithError
         )
@@ -966,6 +976,11 @@ export default function App() {
       persistPosConfigToCloud({ printers: next });
       return next;
     });
+  };
+
+  const handleSavePrinters = (nextPrinters: PrinterDeviceConfig[]) => {
+    setPrinters(nextPrinters);
+    persistPosConfigToCloud({ printers: nextPrinters });
   };
 
   const showToastNotice = (
@@ -2314,22 +2329,43 @@ export default function App() {
       setSyncStatus('offline');
     }
 
-    // 4. Auto-print on sale if configured for active printer devices
+    // 4. Auto-print on sale (silent Wi-Fi ESC/POS via Passerelle when network IP is set, else browser)
     try {
       const snackPrinter = printers.find(p => p.id === 'snack');
       const billetteriePrinter = printers.find(p => p.id === 'billetterie');
       const kitchenPrinter = printers.find(p => p.id === 'kitchen');
 
       if (completed.module === 'snack' && snackPrinter?.isEnabled && snackPrinter.autoPrintOnSale) {
-        triggerPrintContent(generateSnackTicketHtml(completed, ticketConfig));
+        dispatchPrintForTarget({
+          target: 'snack',
+          printers,
+          ticketConfig,
+          order: completed,
+          htmlContent: generateSnackTicketHtml(completed, ticketConfig),
+          title: `Ticket_Snack_${completed.orderNumber}`,
+        }).catch((err) => console.warn('Auto-print snack error:', err));
       } else if (completed.module === 'billetterie' && billetteriePrinter?.isEnabled && billetteriePrinter.autoPrintOnSale) {
-        triggerPrintContent(generateBilletterieTicketHtml(completed, ticketConfig));
+        dispatchPrintForTarget({
+          target: 'billetterie',
+          printers,
+          ticketConfig,
+          order: completed,
+          htmlContent: generateBilletterieTicketHtml(completed, ticketConfig),
+          title: `Billet_${completed.orderNumber}`,
+        }).catch((err) => console.warn('Auto-print billetterie error:', err));
       }
 
       // If order contains savory items and kitchen printer auto-print is active
       if (completed.hasSavory && kitchenPrinter?.isEnabled && kitchenPrinter.autoPrintOnSale) {
         setTimeout(() => {
-          triggerPrintContent(generateKitchenTicketHtml(completed, ticketConfig));
+          dispatchPrintForTarget({
+            target: 'kitchen',
+            printers,
+            ticketConfig,
+            order: completed,
+            htmlContent: generateKitchenTicketHtml(completed, ticketConfig),
+            title: `Bon_Cuisine_${completed.orderNumber}`,
+          }).catch((err) => console.warn('Auto-print kitchen error:', err));
         }, 400);
       }
     } catch (printErr) {
@@ -3200,8 +3236,10 @@ export default function App() {
             onUpdateKitchenStatus={handleUpdateKitchenStatus}
             onBackToPos={() => setCurrentMode('pos')}
             ticketConfig={ticketConfig}
+            printers={printers}
           />
         </div>
+        <OfflineIndicator />
       </div>
     );
   }
@@ -3246,6 +3284,7 @@ export default function App() {
           ticketConfig={ticketConfig}
           onSaveTicketConfig={handleSaveTicketConfig}
           printers={printers}
+          onSavePrinters={handleSavePrinters}
           onUpdatePrinter={handleUpdatePrinter}
           onPrintOrder={(order) => setPrintModalOrder(order)}
           onSendInvoice={(order) => setInvoiceModalOrder(order)}
@@ -3308,12 +3347,14 @@ export default function App() {
             isOpen={true}
             onClose={() => setPrintModalOrder(null)}
             ticketConfig={ticketConfig}
+            printers={printers}
             onOpenInvoice={(order: CompletedOrder) => {
               setPrintModalOrder(null);
               setInvoiceModalOrder(order);
             }}
           />
         )}
+        <OfflineIndicator />
         {invoiceModalOrder && (
           <SendInvoiceModal
             order={invoiceModalOrder}
@@ -3454,6 +3495,7 @@ export default function App() {
   // RENDER POS CASH REGISTER TERMINAL (LIGHT THEME)
   return (
     <div className="h-[100dvh] w-full max-w-full bg-slate-100 text-slate-900 flex flex-col font-sans select-none overflow-hidden">
+      <OfflineIndicator />
       <TestModeBanner
         isActive={isTestMode}
         onResetSandbox={resetTestSandbox}
@@ -3780,6 +3822,7 @@ export default function App() {
           isOpen={true}
           onClose={() => setPrintModalOrder(null)}
           ticketConfig={ticketConfig}
+          printers={printers}
           onOpenInvoice={(order: CompletedOrder) => {
             setPrintModalOrder(null);
             setInvoiceModalOrder(order);

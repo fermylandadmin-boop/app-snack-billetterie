@@ -209,6 +209,7 @@
         "seasonPassLogoUrl": { "type": "string", "maxLength": 500000 },
         "seasonPassTermsTitle": { "type": "string", "maxLength": 120 },
         "seasonPassTermsText": { "type": "string", "maxLength": 4000 },
+        "invoiceLogoUrl": { "type": "string", "maxLength": 500000 },
         "invoiceEmailProvider": { "type": "string", "enum": ["auto", "brevo", "gmail_oauth"] }
       }
     },
@@ -244,6 +245,41 @@
         "notes": { "type": "string", "maxLength": 1000 }
       },
       "required": ["id", "passNumber", "qrPayload", "firstName", "lastName", "status", "visits", "createdAt"]
+    },
+    "PrintJob": {
+      "title": "PrintJob",
+      "description": "Tâche d'impression ESC/POS brute destinée à la Passerelle Wi-Fi locale sans boîte de dialogue",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "target": { "type": "string", "enum": ["snack", "billetterie", "kitchen", "test"] },
+        "printerName": { "type": "string", "maxLength": 120 },
+        "printerIp": { "type": "string", "maxLength": 64 },
+        "printerPort": { "type": "number" },
+        "paperWidth": { "type": "string", "enum": ["80mm", "58mm"] },
+        "escposBase64": { "type": "string", "maxLength": 200000 },
+        "orderNumber": { "type": "number" },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "printing", "printed", "error"] },
+        "errorMessage": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "printedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "target", "printerName", "printerIp", "printerPort", "paperWidth", "escposBase64", "status", "createdAt"]
+    },
+    "PrintBridgeStatus": {
+      "title": "PrintBridgeStatus",
+      "description": "État en direct de la Passerelle Imprimantes Wi-Fi sur le réseau local du parc",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "bridgeName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["online", "offline"] },
+        "hostInfo": { "type": "string", "maxLength": 200 },
+        "lastSeenAt": { "type": "string", "maxLength": 64 },
+        "jobsPrinted": { "type": "number" }
+      },
+      "required": ["id", "bridgeName", "status", "lastSeenAt"]
     }
   },
   "firestore": {
@@ -298,6 +334,14 @@
     "/system/{docId}": {
       "schema": { "$ref": "#/entities/SystemHealthDocument" },
       "description": "Diagnostic de connexion temps réel"
+    },
+    "/print_jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/PrintJob" },
+      "description": "File d'impression Wi-Fi ESC/POS entre les tablettes et la passerelle locale"
+    },
+    "/print_bridges/{bridgeId}": {
+      "schema": { "$ref": "#/entities/PrintBridgeStatus" },
+      "description": "Statut en ligne et battement de coeur des passerelles Wi-Fi du parc"
     }
   }
 }

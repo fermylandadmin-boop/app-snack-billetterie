@@ -64,6 +64,69 @@ function sanitizeHexColor(hex?: string): string {
   return '#d97706';
 }
 
+function getImageDimensions(buf: Buffer): { width: number; height: number } | null {
+  // PNG header: 89 50 4E 47 0D 0A 1A 0A, IHDR width/height at offsets 16..23
+  if (
+    buf.length >= 24 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47
+  ) {
+    const width = buf.readUInt32BE(16);
+    const height = buf.readUInt32BE(20);
+    if (width > 0 && height > 0) return { width, height };
+  }
+
+  // JPEG SOF0 / SOF2 markers
+  if (buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xd8) {
+    let offset = 2;
+    while (offset + 9 < buf.length) {
+      if (buf[offset] !== 0xff) break;
+      const marker = buf[offset + 1];
+      const segLen = buf.readUInt16BE(offset + 2);
+      if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+        const height = buf.readUInt16BE(offset + 5);
+        const width = buf.readUInt16BE(offset + 7);
+        if (width > 0 && height > 0) return { width, height };
+        break;
+      }
+      if (segLen < 2) break;
+      offset += 2 + segLen;
+    }
+  }
+
+  return null;
+}
+
+function extractPdfInvoiceLogo(
+  logoUrl?: string,
+  maxWidth = 155,
+  maxHeight = 54
+): { buffer: Buffer; renderedHeight: number } | null {
+  if (!logoUrl || typeof logoUrl !== 'string') return null;
+  const trimmed = logoUrl.trim();
+  if (!trimmed || trimmed.length > 500000) return null;
+
+  const match = /^data:image\/(png|jpeg|jpg);base64,([A-Za-z0-9+/=]+)$/i.exec(trimmed);
+  if (!match) return null;
+
+  try {
+    const buffer = Buffer.from(match[2], 'base64');
+    if (buffer.length < 16) return null;
+
+    const dims = getImageDimensions(buffer);
+    let renderedHeight = maxHeight;
+    if (dims) {
+      const scale = Math.min(maxWidth / dims.width, maxHeight / dims.height);
+      renderedHeight = Math.max(16, Math.min(maxHeight, Math.round(dims.height * scale)));
+    }
+    return { buffer, renderedHeight };
+  } catch {
+    return null;
+  }
+}
+
 function formatPaymentMethodLabel(order: CompletedOrder): string {
   if (order.paymentMethod === 'mixte') {
     if (order.splitPayments && order.splitPayments.length > 0) {
@@ -144,6 +207,16 @@ export async function generateInvoicePdfBuffer({
       const rightColX = rightEdge - rightColWidth;
 
       let leftY = cursorY;
+      const invoiceLogo = extractPdfInvoiceLogo(config.invoiceLogoUrl, 155, 54);
+      if (invoiceLogo) {
+        try {
+          doc.image(invoiceLogo.buffer, marginX, leftY, { fit: [155, 54] });
+          leftY += invoiceLogo.renderedHeight + 8;
+        } catch {
+          // Ignore malformed image data so PDF generation always succeeds
+        }
+      }
+
       doc.font('Helvetica-Bold').fontSize(14).fillColor('#0f172a');
       doc.text(companyTitle, marginX, leftY, { width: leftColWidth });
       leftY = doc.y + 2;

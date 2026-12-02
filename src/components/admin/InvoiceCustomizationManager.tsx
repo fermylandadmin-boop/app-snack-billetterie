@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { TicketCustomizationConfig, CompletedOrder, InvoiceDetails } from '../../types';
 import {
   FileText,
@@ -18,6 +18,8 @@ import {
   Download,
   RefreshCw,
   Zap,
+  Upload,
+  Trash2,
 } from 'lucide-react';
 import {
   buildInvoiceNumber,
@@ -27,6 +29,7 @@ import {
   sendInvoiceEmailAutomatically,
   triggerPrintContent,
 } from '../../utils/printUtils';
+import { compressPassLogoFromFile } from '../../utils/seasonPassUtils';
 import { GmailAuthState, subscribeToGmailAuth } from '../../services/gmailAuth';
 import { GoogleGmailConnectButton } from '../common/GoogleGmailConnectButton';
 import firebaseConfig from '../../../firebase-applet-config.json';
@@ -66,6 +69,8 @@ export const InvoiceCustomizationManager: React.FC<InvoiceCustomizationManagerPr
   const [showOAuth403Help, setShowOAuth403Help] = useState(false);
   const [showRenderMailHelp, setShowRenderMailHelp] = useState(false);
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
+  const [invoiceLogoError, setInvoiceLogoError] = useState<string | null>(null);
+  const invoiceLogoInputRef = useRef<HTMLInputElement | null>(null);
 
   const gcpProjectId = firebaseConfig.projectId || 'gen-lang-client-0525009431';
   const gcpAudienceUrl = `https://console.cloud.google.com/auth/audience?project=${gcpProjectId}`;
@@ -156,6 +161,23 @@ export const InvoiceCustomizationManager: React.FC<InvoiceCustomizationManagerPr
     customerAddress: '18 Avenue de la République\n33000 Bordeaux',
     notes: 'Sortie groupe du mercredi',
     sentAt: new Date().toISOString(),
+  };
+
+  const handleInvoiceLogoSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setInvoiceLogoError(null);
+    try {
+      const compressed = await compressPassLogoFromFile(file);
+      if (compressed.length > 490000) {
+        setInvoiceLogoError('Logo trop volumineux. Choisissez une image plus légère (PNG ou JPG).');
+        return;
+      }
+      setFormData((prev) => ({ ...prev, invoiceLogoUrl: compressed }));
+    } catch {
+      setInvoiceLogoError('Impossible de charger ce logo. Utilisez une image PNG, JPG ou WebP.');
+    }
   };
 
   const handleSave = (e: React.FormEvent) => {
@@ -948,6 +970,84 @@ export const InvoiceCustomizationManager: React.FC<InvoiceCustomizationManagerPr
                       </div>
                     </div>
 
+                    <div className="sm:col-span-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                      <label className="font-bold text-slate-700 block">
+                        Logo du parc sur la facture (PNG / JPG — en haut à gauche du document A4) :
+                      </label>
+
+                      <input
+                        ref={invoiceLogoInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={handleInvoiceLogoSelected}
+                        className="hidden"
+                      />
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        <div className="w-28 h-14 rounded-lg bg-white border border-slate-300 flex items-center justify-center p-1.5 shrink-0 overflow-hidden">
+                          {formData.invoiceLogoUrl ? (
+                            <img
+                              src={formData.invoiceLogoUrl}
+                              alt="Logo facture"
+                              className="max-w-full max-h-full object-contain"
+                            />
+                          ) : (
+                            <span className="text-[10px] font-semibold text-slate-400">
+                              Aucun logo
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => invoiceLogoInputRef.current?.click()}
+                            className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Upload className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                            <span>
+                              {formData.invoiceLogoUrl ? 'Changer le logo' : 'Ajouter un logo'}
+                            </span>
+                          </button>
+
+                          {formData.seasonPassLogoUrl &&
+                            formData.seasonPassLogoUrl !== formData.invoiceLogoUrl && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setFormData({
+                                    ...formData,
+                                    invoiceLogoUrl: formData.seasonPassLogoUrl,
+                                  })
+                                }
+                                className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold cursor-pointer"
+                              >
+                                Reprendre le logo Pass Saison
+                              </button>
+                            )}
+
+                          {formData.invoiceLogoUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFormData({ ...formData, invoiceLogoUrl: '' })
+                              }
+                              className="px-2.5 py-1.5 rounded-xl text-rose-600 hover:bg-rose-50 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Supprimer</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {invoiceLogoError && (
+                        <p className="text-[11px] font-semibold text-rose-700">
+                          {invoiceLogoError}
+                        </p>
+                      )}
+                    </div>
+
                     <div className="sm:col-span-3 space-y-1">
                       <label className="font-bold text-slate-700 block">
                         Adresse du siège / établissement :
@@ -986,6 +1086,30 @@ export const InvoiceCustomizationManager: React.FC<InvoiceCustomizationManagerPr
                         type="text"
                         value={formData.phone}
                         onChange={e => setFormData({ ...formData, phone: e.target.value })}
+                        className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-amber-400"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2 space-y-1">
+                      <label className="font-bold text-slate-700 block">
+                        Email de contact (affiché sur la facture) :
+                      </label>
+                      <input
+                        type="email"
+                        value={formData.email}
+                        onChange={e => setFormData({ ...formData, email: e.target.value })}
+                        placeholder="contact@fermyland.fr"
+                        className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-amber-400"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="font-bold text-slate-700 block">Site internet :</label>
+                      <input
+                        type="text"
+                        value={formData.website}
+                        onChange={e => setFormData({ ...formData, website: e.target.value })}
+                        placeholder="www.fermyland.fr"
                         className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-amber-400"
                       />
                     </div>
@@ -1108,7 +1232,7 @@ export const InvoiceCustomizationManager: React.FC<InvoiceCustomizationManagerPr
                       onChange={e =>
                         setFormData({ ...formData, invoiceEmailSenderName: e.target.value })
                       }
-                      placeholder="Ex: Facturation Parc de Loisirs"
+                      placeholder="Ex: Facturation FERMYLAND"
                       className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-amber-400"
                     />
                   </div>
@@ -1123,7 +1247,7 @@ export const InvoiceCustomizationManager: React.FC<InvoiceCustomizationManagerPr
                       onChange={e =>
                         setFormData({ ...formData, invoiceEmailReplyTo: e.target.value })
                       }
-                      placeholder="contact@monparc.fr"
+                      placeholder="contact@fermyland.fr"
                       className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-amber-400"
                     />
                   </div>
@@ -1138,7 +1262,7 @@ export const InvoiceCustomizationManager: React.FC<InvoiceCustomizationManagerPr
                       onChange={e =>
                         setFormData({ ...formData, invoiceEmailBcc: e.target.value })
                       }
-                      placeholder="Ex: comptabilite@monparc.fr (recevra une copie de chaque facture envoyée)"
+                      placeholder="Ex: comptabilite@fermyland.fr (recevra une copie de chaque facture envoyée)"
                       className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-slate-900 focus:outline-none focus:border-amber-400"
                     />
                   </div>

@@ -40,6 +40,27 @@ export const getVisibleSelectedOptions = (
   });
 };
 
+const escapeHtml = (value?: string | number | null): string =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+const sanitizeInvoiceLogoSrc = (rawUrl?: string): string => {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 500000) return '';
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^https?:\/\/[^\s"'<>]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return '';
+};
+
 export const buildInvoiceNumber = (
   orderNumber: number,
   config: TicketCustomizationConfig
@@ -552,9 +573,12 @@ export const generateInvoiceHtml = (
     year: 'numeric',
   });
 
-  const accentColor = config.invoiceAccentColor || '#d97706';
+  const accentColor = /^#[0-9a-fA-F]{6}$/.test((config.invoiceAccentColor || '').trim())
+    ? (config.invoiceAccentColor || '').trim()
+    : '#d97706';
   const companyTitle = (config.invoiceCompanyName || config.storeName || '').trim();
   const invoiceHeaderTitle = (config.invoiceTitle || 'FACTURE').trim();
+  const safeLogoSrc = sanitizeInvoiceLogoSrc(config.invoiceLogoUrl);
   const showVat = config.invoiceShowVatBreakdown !== false;
 
   const breakdown = computeOrderRevenueBreakdown(order);
@@ -619,10 +643,11 @@ export const generateInvoiceHtml = (
     <html lang="fr">
     <head>
       <meta charset="UTF-8">
-      <title>${invoiceHeaderTitle} ${invoice.invoiceNumber}</title>
+      <title>${escapeHtml(invoiceHeaderTitle)} ${escapeHtml(invoice.invoiceNumber)}</title>
       <style>
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; margin: 0; padding: 32px; color: #1e293b; background: #fff; line-height: 1.5; }
         .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid ${accentColor}; padding-bottom: 20px; gap: 20px; }
+        .invoice-logo { max-height: 64px; max-width: 190px; width: auto; height: auto; object-fit: contain; display: block; margin-bottom: 10px; }
         .logo-title { font-size: 21px; font-weight: 800; color: #0f172a; }
         .invoice-box { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 16px 20px; margin: 22px 0; display: flex; justify-content: space-between; gap: 20px; }
         .intro-text { font-size: 13px; color: #334155; margin: 14px 0; }
@@ -642,39 +667,40 @@ export const generateInvoiceHtml = (
     <body>
       <div class="header">
         <div>
-          <div class="logo-title">${companyTitle}</div>
-          ${config.headerSubtitle ? `<div style="font-size: 13px; color: #64748b;">${config.headerSubtitle}</div>` : ''}
+          ${safeLogoSrc ? `<img class="invoice-logo" src="${escapeHtml(safeLogoSrc)}" alt="Logo ${escapeHtml(companyTitle)}" />` : ''}
+          <div class="logo-title">${escapeHtml(companyTitle)}</div>
+          ${config.headerSubtitle ? `<div style="font-size: 13px; color: #64748b;">${escapeHtml(config.headerSubtitle)}</div>` : ''}
           <div style="font-size: 12px; margin-top: 6px; color: #334155;">
-            ${config.address}<br>
-            Tél : ${config.phone}${config.email ? ` · Email : ${config.email}` : ''}<br>
-            SIRET : ${config.siret}${config.tvaNumber ? ` · N° TVA : ${config.tvaNumber}` : ''}
+            ${escapeHtml(config.address)}<br>
+            Tél : ${escapeHtml(config.phone)}${config.email ? ` · Email : ${escapeHtml(config.email)}` : ''}<br>
+            SIRET : ${escapeHtml(config.siret)}${config.tvaNumber ? ` · N° TVA : ${escapeHtml(config.tvaNumber)}` : ''}
           </div>
         </div>
 
         <div style="text-align: right;">
-          <h1 style="font-size: 24px; margin: 0; color: ${accentColor}; letter-spacing: 0.5px;">${invoiceHeaderTitle}</h1>
-          <div style="font-size: 14px; font-weight: bold; margin-top: 4px;">N° ${invoice.invoiceNumber}</div>
+          <h1 style="font-size: 24px; margin: 0; color: ${accentColor}; letter-spacing: 0.5px;">${escapeHtml(invoiceHeaderTitle)}</h1>
+          <div style="font-size: 14px; font-weight: bold; margin-top: 4px;">N° ${escapeHtml(invoice.invoiceNumber)}</div>
           <div style="font-size: 12px; color: #64748b;">Date d'émission : ${formattedDate}</div>
-          <div style="font-size: 12px; color: #64748b;">Réf. Ticket : #${order.orderNumber}${order.sellerName ? ` · Vendeur : ${order.sellerName}` : ''}</div>
+          <div style="font-size: 12px; color: #64748b;">Réf. Ticket : #${order.orderNumber}${order.sellerName ? ` · Vendeur : ${escapeHtml(order.sellerName)}` : ''}</div>
         </div>
       </div>
 
       <div class="invoice-box">
         <div>
           <div style="font-size: 11px; font-weight: bold; color: #64748b; text-transform: uppercase;">Facturé à :</div>
-          <div style="font-size: 15px; font-weight: bold; margin-top: 2px;">${invoice.customerName}</div>
-          ${invoice.customerEmail ? `<div style="font-size: 13px; color: #475569;">${invoice.customerEmail}</div>` : ''}
-          ${invoice.customerAddress ? `<div style="font-size: 12px; color: #475569; margin-top: 2px; white-space: pre-line;">${invoice.customerAddress}</div>` : ''}
+          <div style="font-size: 15px; font-weight: bold; margin-top: 2px;">${escapeHtml(invoice.customerName)}</div>
+          ${invoice.customerEmail ? `<div style="font-size: 13px; color: #475569;">${escapeHtml(invoice.customerEmail)}</div>` : ''}
+          ${invoice.customerAddress ? `<div style="font-size: 12px; color: #475569; margin-top: 2px; white-space: pre-line;">${escapeHtml(invoice.customerAddress)}</div>` : ''}
         </div>
 
         <div style="text-align: right;">
           <div style="font-size: 11px; font-weight: bold; color: #64748b; text-transform: uppercase;">Statut du règlement :</div>
           <div style="font-size: 13px; font-weight: bold; color: #16a34a; margin-top: 2px;">ACQUITTÉE</div>
-          <div style="font-size: 12px; color: #64748b;">Mode : ${order.paymentMethod === 'mixte' && order.splitPayments?.length ? order.splitPayments.map(sp => `${sp.method.toUpperCase()} (${sp.amount.toFixed(2).replace('.', ',')}€)`).join(' + ') : order.paymentMethod === 'mixte' ? 'Paiement Mixte' : order.paymentMethod.toUpperCase()}</div>
+          <div style="font-size: 12px; color: #64748b;">Mode : ${order.paymentMethod === 'mixte' && order.splitPayments?.length ? order.splitPayments.map(sp => `${escapeHtml(sp.method.toUpperCase())} (${sp.amount.toFixed(2).replace('.', ',')}€)`).join(' + ') : order.paymentMethod === 'mixte' ? 'Paiement Mixte' : escapeHtml(order.paymentMethod.toUpperCase())}</div>
         </div>
       </div>
 
-      ${config.invoiceIntroText ? `<div class="intro-text">${config.invoiceIntroText}</div>` : ''}
+      ${config.invoiceIntroText ? `<div class="intro-text">${escapeHtml(config.invoiceIntroText)}</div>` : ''}
 
       <table>
         <thead>
@@ -772,22 +798,22 @@ export const generateInvoiceHtml = (
 
       ${invoice.notes ? `
         <div style="margin-top: 18px; font-size: 12px; background: #f8fafc; padding: 12px; border-left: 3px solid ${accentColor};">
-          <strong>Référence / Mention client :</strong> ${invoice.notes}
+          <strong>Référence / Mention client :</strong> ${escapeHtml(invoice.notes)}
         </div>
       ` : ''}
 
       ${config.invoiceBankDetails && config.invoiceBankDetails.trim() ? `
         <div class="bank-box">
           <strong>Coordonnées bancaires (RIB / IBAN) :</strong><br>
-          <span style="white-space: pre-line; font-family: monospace;">${config.invoiceBankDetails}</span>
+          <span style="white-space: pre-line; font-family: monospace;">${escapeHtml(config.invoiceBankDetails)}</span>
         </div>
       ` : ''}
 
       <div class="footer">
-        ${paymentTerms ? `<div style="font-weight: 600; color: #475569;">${paymentTerms}</div>` : ''}
-        ${legalMentions ? `<div style="margin-top: 4px;">${legalMentions}</div>` : ''}
-        ${customFooter ? `<div style="margin-top: 6px; font-weight: 600; color: #334155;">${customFooter}</div>` : ''}
-        <div style="margin-top: 6px;">${companyTitle} · ${config.address}${config.website ? ` · ${config.website}` : ''}</div>
+        ${paymentTerms ? `<div style="font-weight: 600; color: #475569;">${escapeHtml(paymentTerms)}</div>` : ''}
+        ${legalMentions ? `<div style="margin-top: 4px;">${escapeHtml(legalMentions)}</div>` : ''}
+        ${customFooter ? `<div style="margin-top: 6px; font-weight: 600; color: #334155;">${escapeHtml(customFooter)}</div>` : ''}
+        <div style="margin-top: 6px;">${escapeHtml(companyTitle)} · ${escapeHtml(config.address)}${config.website ? ` · ${escapeHtml(config.website)}` : ''}</div>
       </div>
     </body>
     </html>

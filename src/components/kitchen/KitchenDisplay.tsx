@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { CompletedOrder, KitchenStatus, TicketCustomizationConfig } from '../../types';
+import { CompletedOrder, KitchenStatus, PrinterDeviceConfig, TicketCustomizationConfig } from '../../types';
 import { DEFAULT_TICKET_CONFIG } from '../../data/ticketConfig';
 import {
   generateKitchenTicketHtml,
-  triggerPrintContent,
   getVisibleSelectedOptions,
 } from '../../utils/printUtils';
+import { dispatchPrintForTarget } from '../../services/printBridgeService';
 import {
   ChefHat,
   Clock,
@@ -25,6 +25,7 @@ interface KitchenDisplayProps {
   onUpdateKitchenStatus: (orderId: string, status: KitchenStatus) => void;
   onBackToPos: () => void;
   ticketConfig?: TicketCustomizationConfig;
+  printers?: PrinterDeviceConfig[];
 }
 
 export const KitchenDisplay: React.FC<KitchenDisplayProps> = ({
@@ -32,14 +33,32 @@ export const KitchenDisplay: React.FC<KitchenDisplayProps> = ({
   onUpdateKitchenStatus,
   onBackToPos,
   ticketConfig = DEFAULT_TICKET_CONFIG,
+  printers = [],
 }) => {
   const [filter, setFilter] = useState<'active' | 'ready' | 'history'>('active');
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [now, setNow] = useState(Date.now());
+  const [printNotice, setPrintNotice] = useState<string | null>(null);
 
-  const handlePrintKitchenTicket = (order: CompletedOrder) => {
+  const handlePrintKitchenTicket = async (order: CompletedOrder) => {
     const html = generateKitchenTicketHtml(order, ticketConfig);
-    triggerPrintContent(html);
+    try {
+      const res = await dispatchPrintForTarget({
+        target: 'kitchen',
+        printers,
+        ticketConfig,
+        order,
+        htmlContent: html,
+        title: `Bon_Cuisine_${order.orderNumber}`,
+      });
+      if (res.mode !== 'browser') {
+        setPrintNotice(res.message);
+        setTimeout(() => setPrintNotice(null), 3500);
+      }
+    } catch (err: unknown) {
+      setPrintNotice(err instanceof Error ? err.message : "Erreur d'impression Wi-Fi");
+      setTimeout(() => setPrintNotice(null), 4000);
+    }
   };
 
   // Keep live timer ticking every 10 seconds
@@ -487,6 +506,12 @@ export const KitchenDisplay: React.FC<KitchenDisplayProps> = ({
           </div>
         )}
       </div>
+
+      {printNotice && (
+        <div className="fixed bottom-4 right-4 z-50 rounded-xl bg-slate-900 border border-emerald-500/60 text-white px-4 py-2.5 text-xs font-bold shadow-2xl">
+          {printNotice}
+        </div>
+      )}
     </div>
   );
 };

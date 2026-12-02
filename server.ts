@@ -5,6 +5,15 @@ import nodemailer from 'nodemailer';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { generateInvoicePdfBuffer } from './src/server/invoicePdfGenerator.ts';
+import {
+  generateBridgeBatLauncher,
+  generateBridgeCommandLauncher,
+  generateBridgeMjsScript,
+  isValidPrivateLanIp,
+  parseValidPrinterPort,
+  resolveBridgeFirebaseConfig,
+  sendEscposTcpBuffer,
+} from './src/server/wifiPrintBridge.ts';
 import type {
   BilletwebCatalogEvent,
   BilletwebCatalogTicketType,
@@ -1470,6 +1479,124 @@ async function startServer() {
       console.error('Billetweb unvalidate error:', message);
       res.status(500).json({ error: message });
     }
+  });
+
+  // ==========================================================================
+  // 4. WI-FI ESC/POS PRINT BRIDGE & PASSERELLE DOWNLOADS
+  // ==========================================================================
+  app.post('/api/print/escpos', async (req, res) => {
+    try {
+      const { printerIp, printerPort, escposBase64 } = req.body as {
+        printerIp?: string;
+        printerPort?: number;
+        escposBase64?: string;
+      };
+
+      const cleanIp = typeof printerIp === 'string' ? printerIp.trim() : '';
+      if (!isValidPrivateLanIp(cleanIp)) {
+        res.status(400).json({
+          ok: false,
+          code: 'INVALID_LAN_IP',
+          error:
+            "Adresse IP Wi-Fi invalide : seules les adresses du réseau local (192.168.x.x, 10.x.x.x, 172.16-31.x.x) sont autorisées.",
+        });
+        return;
+      }
+
+      const validPort = parseValidPrinterPort(printerPort);
+      if (!validPort) {
+        res.status(400).json({
+          ok: false,
+          code: 'INVALID_PORT',
+          error: 'Port TCP invalide (utilisez 9100 par défaut).',
+        });
+        return;
+      }
+
+      if (
+        typeof escposBase64 !== 'string' ||
+        escposBase64.trim().length === 0 ||
+        escposBase64.length > 260_000
+      ) {
+        res.status(400).json({
+          ok: false,
+          code: 'INVALID_PAYLOAD',
+          error: 'Données ticket ESC/POS invalides ou trop volumineuses.',
+        });
+        return;
+      }
+
+      const buffer = Buffer.from(escposBase64, 'base64');
+      const result = await sendEscposTcpBuffer({
+        ip: cleanIp,
+        port: validPort,
+        buffer,
+      });
+
+      if (!result.ok) {
+        res.status(502).json({
+          ok: false,
+          code: result.code || 'PRINTER_UNREACHABLE',
+          error: result.error,
+        });
+        return;
+      }
+
+      res.json({ ok: true, printedDirect: true, ip: cleanIp, port: validPort });
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : "Erreur lors de l'envoi vers l'imprimante Wi-Fi.";
+      res.status(500).json({ ok: false, error: message });
+    }
+  });
+
+  app.get('/api/bridge/download/:kind', (req, res) => {
+    const kind = String(req.params.kind || '').toLowerCase();
+    const projectId =
+      typeof req.query.projectId === 'string' ? req.query.projectId : undefined;
+    const databaseId =
+      typeof req.query.databaseId === 'string' ? req.query.databaseId : undefined;
+    const apiKey = typeof req.query.apiKey === 'string' ? req.query.apiKey : undefined;
+
+    if (kind === 'mjs') {
+      const cfg = resolveBridgeFirebaseConfig({ projectId, databaseId, apiKey });
+      if (!cfg.projectId) {
+        res.status(400).json({
+          error: 'Configuration Firebase introuvable pour générer la passerelle.',
+        });
+        return;
+      }
+      const script = generateBridgeMjsScript(cfg);
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        'attachment; filename="passerelle-wifi-fermyland.mjs"'
+      );
+      res.send(script);
+      return;
+    }
+
+    if (kind === 'bat') {
+      res.setHeader('Content-Type', 'application/x-bat; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        'attachment; filename="Lancer-Passerelle-FERMYLAND.bat"'
+      );
+      res.send(generateBridgeBatLauncher());
+      return;
+    }
+
+    if (kind === 'command') {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        'attachment; filename="Lancer-Passerelle-FERMYLAND.command"'
+      );
+      res.send(generateBridgeCommandLauncher());
+      return;
+    }
+
+    res.status(404).json({ error: 'Format de passerelle non supporté.' });
   });
 
   app.get('/healthz', (_req, res) => {

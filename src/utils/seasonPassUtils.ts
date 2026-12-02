@@ -497,7 +497,7 @@ export function resolveSeasonPassStyle(
   const cfg = { ...DEFAULT_TICKET_CONFIG, ...(ticketConfig || {}) };
   const contactParts = [cfg.phone, cfg.website || cfg.email].filter(Boolean);
   return {
-    storeName: cfg.storeName || 'LE PARC',
+    storeName: cfg.storeName || 'FERMYLAND',
     cardTitle:
       cfg.seasonPassCardTitle || DEFAULT_TICKET_CONFIG.seasonPassCardTitle || 'PASS SAISON NOMINATIF',
     primaryColor:

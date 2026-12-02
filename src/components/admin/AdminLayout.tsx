@@ -39,6 +39,7 @@ import {
   Power,
 } from 'lucide-react';
 import { FIREBASE_CONFIG_SUMMARY } from '../../firebase';
+import { PWAInstallButton } from '../common/PWAInstallButton';
 import { ProductsManager } from './ProductsManager';
 import { CategoriesManager } from './CategoriesManager';
 import { OptionsManager } from './OptionsManager';
@@ -135,6 +136,7 @@ interface AdminLayoutProps {
   ticketConfig?: TicketCustomizationConfig;
   onSaveTicketConfig?: (config: TicketCustomizationConfig) => void;
   printers?: PrinterDeviceConfig[];
+  onSavePrinters?: (printers: PrinterDeviceConfig[]) => void;
   onUpdatePrinter?: (printerId: string, updates: Partial<PrinterDeviceConfig>) => void;
   onPrintOrder?: (order: CompletedOrder) => void;
   onSendInvoice?: (order: CompletedOrder) => void;
@@ -228,6 +230,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   ticketConfig,
   onSaveTicketConfig,
   printers = [],
+  onSavePrinters,
   onUpdatePrinter,
   onPrintOrder,
   onSendInvoice,
@@ -400,7 +403,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             Administration
           </div>
           <div className="text-[11px] text-slate-500 truncate">
-            Snack &amp; Billetterie du Parc
+            FERMYLAND · Snack &amp; Billetterie
           </div>
         </div>
       </div>
@@ -1178,6 +1181,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton label="Installer App" />
+
             {onToggleTestMode && (
               <button
                 type="button"
@@ -1574,6 +1579,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
               config={ticketConfig || DEFAULT_TICKET_CONFIG}
               onSaveConfig={onSaveTicketConfig || (() => {})}
               printers={printers}
+              onSavePrinters={onSavePrinters}
               onUpdatePrinter={onUpdatePrinter || (() => {})}
             />
           )}

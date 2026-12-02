@@ -137,6 +137,33 @@ service cloud.firestore {
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000));
     }
 
+    function isValidPrintJob(data) {
+      return data is map
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.target in ['snack', 'billetterie', 'kitchen', 'test']
+        && data.printerName is string && data.printerName.size() > 0 && data.printerName.size() <= 120
+        && data.printerIp is string && data.printerIp.size() >= 7 && data.printerIp.size() <= 64
+        && data.printerPort is number && data.printerPort >= 1 && data.printerPort <= 65535
+        && data.paperWidth in ['80mm', '58mm']
+        && data.escposBase64 is string && data.escposBase64.size() > 0 && data.escposBase64.size() <= 200000
+        && data.status in ['pending', 'printing', 'printed', 'error']
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64
+        && (!('orderNumber' in data) || data.orderNumber is number)
+        && (!('orderId' in data) || (data.orderId is string && data.orderId.size() <= 128))
+        && (!('errorMessage' in data) || (data.errorMessage is string && data.errorMessage.size() <= 500))
+        && (!('printedAt' in data) || (data.printedAt is string && data.printedAt.size() <= 64));
+    }
+
+    function isValidPrintBridge(data) {
+      return data is map
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.bridgeName is string && data.bridgeName.size() > 0 && data.bridgeName.size() <= 120
+        && data.status in ['online', 'offline']
+        && data.lastSeenAt is string && data.lastSeenAt.size() > 0 && data.lastSeenAt.size() <= 64
+        && (!('hostInfo' in data) || (data.hostInfo is string && data.hostInfo.size() <= 200))
+        && (!('jobsPrinted' in data) || data.jobsPrinted is number);
+    }
+
     match /products/{productId} {
       allow read: if true;
       allow create, update: if isValidId(productId) && isValidProduct(incoming());
@@ -211,6 +238,18 @@ service cloud.firestore {
     match /system/{docId} {
       allow read: if docId == 'connection_test';
       allow create, update: if docId == 'connection_test' && incoming() is map;
+    }
+
+    match /print_jobs/{jobId} {
+      allow read: if true;
+      allow create, update: if isValidId(jobId) && isValidPrintJob(incoming());
+      allow delete: if isValidId(jobId);
+    }
+
+    match /print_bridges/{bridgeId} {
+      allow read: if true;
+      allow create, update: if isValidId(bridgeId) && isValidPrintBridge(incoming());
+      allow delete: if isValidId(bridgeId);
     }
   }
 }

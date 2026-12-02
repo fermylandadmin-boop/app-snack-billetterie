@@ -310,6 +310,9 @@ export interface PrinterDeviceConfig {
   type: 'browser' | 'network' | 'bluetooth';
   paperWidth: '80mm' | '58mm';
   ipAddress?: string;
+  port?: number;
+  cutPaper?: boolean;
+  openCashDrawer?: boolean;
   isEnabled: boolean;
   autoPrintOnSale: boolean;
 }
@@ -347,6 +350,7 @@ export interface TicketCustomizationConfig {
   invoiceBankDetails?: string;
   invoiceFooterText?: string;
   invoiceAccentColor?: string;
+  invoiceLogoUrl?: string;
   invoiceShowVatBreakdown?: boolean;
   invoiceEmailSenderName?: string;
   invoiceEmailReplyTo?: string;
@@ -422,3 +426,29 @@ export interface InvoiceDetails {
   sentAt?: string;
 }
 
+export type PrintJobStatus = 'pending' | 'printing' | 'printed' | 'error';
+
+export interface PrintJob {
+  id: string;
+  target: PrinterTarget | 'test';
+  printerName: string;
+  printerIp: string;
+  printerPort: number;
+  paperWidth: '80mm' | '58mm';
+  escposBase64: string;
+  orderNumber?: number;
+  orderId?: string;
+  status: PrintJobStatus;
+  errorMessage?: string;
+  createdAt: string;
+  printedAt?: string;
+}
+
+export interface PrintBridgeStatus {
+  id: string;
+  bridgeName: string;
+  status: 'online' | 'offline';
+  hostInfo?: string;
+  lastSeenAt: string;
+  jobsPrinted?: number;
+}
