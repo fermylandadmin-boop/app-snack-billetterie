@@ -208,7 +208,8 @@
         "seasonPassBodyBgColor": { "type": "string", "maxLength": 32 },
         "seasonPassLogoUrl": { "type": "string", "maxLength": 500000 },
         "seasonPassTermsTitle": { "type": "string", "maxLength": 120 },
-        "seasonPassTermsText": { "type": "string", "maxLength": 4000 }
+        "seasonPassTermsText": { "type": "string", "maxLength": 4000 },
+        "invoiceEmailProvider": { "type": "string", "enum": ["auto", "brevo", "gmail_oauth"] }
       }
     },
     "SystemHealthDocument": {

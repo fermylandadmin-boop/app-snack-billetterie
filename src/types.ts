@@ -354,6 +354,7 @@ export interface TicketCustomizationConfig {
   invoiceEmailSubjectTemplate?: string;
   invoiceEmailBodyTemplate?: string;
   invoiceAutoSendOnCheckout?: boolean;
+  invoiceEmailProvider?: 'auto' | 'brevo' | 'gmail_oauth';
   // Liaison Billetweb & Scanette
   billetwebEnabled?: boolean;
   billetwebGlobalScannerListener?: boolean;

@@ -16,6 +16,8 @@ import {
   ExternalLink,
   Copy,
   Download,
+  RefreshCw,
+  Zap,
 } from 'lucide-react';
 import {
   buildInvoiceNumber,
@@ -53,7 +55,10 @@ export const InvoiceCustomizationManager: React.FC<InvoiceCustomizationManagerPr
     configured: boolean;
     provider: string;
     sender: string | null;
+    brevoConfigured?: boolean;
+    brevoSender?: string | null;
   } | null>(null);
+  const [isRefreshingStatus, setIsRefreshingStatus] = useState(false);
   const [testRecipient, setTestRecipient] = useState('');
   const [confirmTestModalOpen, setConfirmTestModalOpen] = useState(false);
   const [testStatus, setTestStatus] = useState<'idle' | 'sending' | 'ok' | 'error'>('idle');
@@ -83,17 +88,29 @@ export const InvoiceCustomizationManager: React.FC<InvoiceCustomizationManagerPr
     return unsubscribe;
   }, []);
 
-  useEffect(() => {
-    fetch('/api/integrations/status')
-      .then(r => r.json())
-      .then(data => {
-        if (data?.email) {
-          setEmailStatus(data.email);
-        }
-      })
-      .catch(() => {
-        setEmailStatus({ configured: false, provider: 'none', sender: null });
+  const fetchEmailStatus = async () => {
+    setIsRefreshingStatus(true);
+    try {
+      const r = await fetch('/api/integrations/status');
+      const data = await r.json();
+      if (data?.email) {
+        setEmailStatus(data.email);
+      }
+    } catch {
+      setEmailStatus({
+        configured: false,
+        provider: 'none',
+        sender: null,
+        brevoConfigured: false,
+        brevoSender: null,
       });
+    } finally {
+      setIsRefreshingStatus(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchEmailStatus();
   }, []);
 
   const demoOrder: CompletedOrder = {
@@ -148,7 +165,27 @@ export const InvoiceCustomizationManager: React.FC<InvoiceCustomizationManagerPr
     setTimeout(() => setSaveSuccess(false), 3000);
   };
 
-  const isAnyEmailReady = gmailState.hasToken || Boolean(emailStatus?.configured);
+  const selectedProvider = formData.invoiceEmailProvider || 'auto';
+  const brevoReady = Boolean(emailStatus?.brevoConfigured);
+  const effectiveBrevoSender =
+    emailStatus?.brevoSender ||
+    (formData.email && formData.email.includes('@') ? formData.email : null);
+
+  const handleSelectEmailProvider = (provider: 'auto' | 'brevo' | 'gmail_oauth') => {
+    const updated = { ...formData, invoiceEmailProvider: provider };
+    setFormData(updated);
+    onSaveConfig(updated);
+    if (provider === 'brevo' && !brevoReady) {
+      setShowRenderMailHelp(true);
+    }
+  };
+
+  const isAnyEmailReady =
+    selectedProvider === 'brevo'
+      ? brevoReady
+      : selectedProvider === 'gmail_oauth'
+      ? gmailState.hasToken
+      : gmailState.hasToken || Boolean(emailStatus?.configured);
 
   const handleRequestTestInvoice = () => {
     if (!testRecipient.trim() || !testRecipient.includes('@')) {
@@ -172,12 +209,20 @@ export const InvoiceCustomizationManager: React.FC<InvoiceCustomizationManagerPr
 
     if (result.ok) {
       setTestStatus('ok');
-      setTestFeedback(`Facture de test envoyée via Gmail à ${testRecipient.trim()} !`);
+      const viaLabel =
+        result.provider === 'brevo_api'
+          ? 'Brevo'
+          : result.provider === 'gmail_oauth'
+          ? 'Gmail'
+          : result.provider === 'resend_api'
+          ? 'Resend'
+          : 'SMTP';
+      setTestFeedback(`Facture de test envoyée via ${viaLabel} à ${testRecipient.trim()} !`);
     } else {
       setTestStatus('error');
       setTestFeedback(
         result.error ||
-          "Échec de l'envoi. Cliquez sur « Sign in with Google (Relier Gmail) » ci-dessus pour connecter votre boîte Gmail."
+          "Échec de l'envoi. Vérifiez la configuration Brevo sur Render ou connectez votre boîte Gmail."
       );
     }
   };
@@ -240,7 +285,7 @@ export const InvoiceCustomizationManager: React.FC<InvoiceCustomizationManagerPr
         </div>
       </div>
 
-      {/* Status Bar for Google Gmail OAuth & Automatic Mail Server */}
+      {/* Status Bar for Brevo API / Google Gmail OAuth */}
       <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-2xs space-y-4">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
           <div className="flex items-start sm:items-center gap-3">
@@ -255,28 +300,50 @@ export const InvoiceCustomizationManager: React.FC<InvoiceCustomizationManagerPr
             )}
 
             <div>
-              <div className="text-xs font-bold text-slate-900 flex items-center gap-2">
+              <div className="text-xs font-bold text-slate-900 flex flex-wrap items-center gap-2">
                 <span>
-                  Boîte Gmail d’expédition des factures :{' '}
-                  {gmailState.hasToken && gmailState.email ? (
+                  Envoi des factures par mail :{' '}
+                  {selectedProvider === 'brevo' ? (
+                    brevoReady ? (
+                      <span className="text-emerald-700">
+                        Brevo actif (API HTTPS{effectiveBrevoSender ? ` · ${effectiveBrevoSender}` : ''})
+                      </span>
+                    ) : (
+                      <span className="text-amber-700">
+                        Brevo sélectionné — ajoutez BREVO_API_KEY sur Render
+                      </span>
+                    )
+                  ) : selectedProvider === 'gmail_oauth' ? (
+                    gmailState.hasToken && gmailState.email ? (
+                      <span className="text-emerald-700">Gmail connecté ({gmailState.email})</span>
+                    ) : (
+                      <span className="text-amber-700">
+                        Gmail sélectionné — cliquez sur le bouton Google à droite
+                      </span>
+                    )
+                  ) : gmailState.hasToken && gmailState.email ? (
+                    <span className="text-emerald-700">Gmail connecté ({gmailState.email})</span>
+                  ) : emailStatus?.provider === 'brevo_api' ? (
                     <span className="text-emerald-700">
-                      Connectée ({gmailState.email})
+                      Brevo actif (API HTTPS{effectiveBrevoSender ? ` · ${effectiveBrevoSender}` : ''})
                     </span>
                   ) : emailStatus?.configured ? (
                     <span className="text-emerald-700">
-                      Serveur SMTP actif ({emailStatus.sender})
+                      Serveur mail actif ({emailStatus.sender})
                     </span>
                   ) : (
                     <span className="text-amber-700">
-                      Cliquez sur le bouton Google à droite pour relier votre boîte Gmail
+                      Choisissez Brevo (recommandé sur Render) ou reliez votre boîte Gmail
                     </span>
                   )}
                 </span>
               </div>
               <p className="text-[11px] text-slate-500">
-                {gmailState.hasToken && gmailState.email
-                  ? `Vos factures A4 partent directement depuis votre boîte Gmail (${gmailState.email}) et sont archivées dans vos « Messages envoyés ».`
-                  : 'Connectez votre boîte Gmail en 1 clic sans aucun mot de passe d’application à copier. Vous pouvez changer de compte à tout moment.'}
+                {selectedProvider === 'brevo' || (!gmailState.hasToken && emailStatus?.provider === 'brevo_api')
+                  ? 'Brevo envoie vos factures PDF en HTTPS (port 443) : jamais bloqué par Render gratuit et sans reconnexion quotidienne.'
+                  : gmailState.hasToken && gmailState.email
+                  ? `Vos factures A4 partent directement depuis votre boîte Gmail (${gmailState.email}).`
+                  : 'Sur Render gratuit, les ports SMTP classiques sont bloqués : passez par Brevo (API HTTPS gratuite) ou le bouton Google.'}
               </p>
             </div>
           </div>
@@ -284,47 +351,114 @@ export const InvoiceCustomizationManager: React.FC<InvoiceCustomizationManagerPr
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setShowRenderMailHelp((prev) => !prev)}
-              className="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+              onClick={fetchEmailStatus}
+              disabled={isRefreshingStatus}
+              className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+              title="Vérifier si la clé Brevo est détectée sur le serveur"
             >
-              <HelpCircle className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-              <span>Site sur Render : mail bloqué ?</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingStatus ? 'animate-spin' : ''}`} />
+              <span>Actualiser</span>
             </button>
-            {!gmailState.hasToken && (
+            <button
+              type="button"
+              onClick={() => setShowRenderMailHelp((prev) => !prev)}
+              className="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Zap className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>Guide Brevo (Render)</span>
+            </button>
+            {selectedProvider !== 'brevo' && !gmailState.hasToken && (
               <button
                 type="button"
                 onClick={() => setShowOAuth403Help(prev => !prev)}
                 className="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
               >
                 <HelpCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                <span>Erreur 403 (accès bloqué) ?</span>
+                <span>Erreur 403 ?</span>
               </button>
             )}
-            <GoogleGmailConnectButton
-              gmailState={gmailState}
-              onConnected={(connectedEmail) => {
-                setTestStatus('ok');
-                setShowOAuth403Help(false);
-                setShowRenderMailHelp(false);
-                setTestFeedback(`Compte Gmail ${connectedEmail} relié avec succès !`);
-              }}
-              onError={(errMsg) => {
-                setTestStatus('error');
-                setShowOAuth403Help(true);
-                setTestFeedback(errMsg);
-              }}
-            />
+            {selectedProvider !== 'brevo' && (
+              <GoogleGmailConnectButton
+                gmailState={gmailState}
+                onConnected={(connectedEmail) => {
+                  setTestStatus('ok');
+                  setShowOAuth403Help(false);
+                  setShowRenderMailHelp(false);
+                  setTestFeedback(`Compte Gmail ${connectedEmail} relié avec succès !`);
+                }}
+                onError={(errMsg) => {
+                  setTestStatus('error');
+                  setShowOAuth403Help(true);
+                  setTestFeedback(errMsg);
+                }}
+              />
+            )}
           </div>
         </div>
 
-        {/* Inline Step-by-Step Resolution for Render Email (Firebase Authorized Domain + Brevo API) */}
+        {/* Provider Selection Pills */}
+        <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <span className="text-[11px] font-bold text-slate-700">
+            Service utilisé pour envoyer les factures :
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleSelectEmailProvider('brevo')}
+              className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
+                selectedProvider === 'brevo'
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              <span>Brevo (Recommandé Render)</span>
+              {brevoReady && (
+                <span
+                  className={`px-1.5 py-0.2 rounded text-[9px] font-black ${
+                    selectedProvider === 'brevo'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-emerald-100 text-emerald-800'
+                  }`}
+                >
+                  ACTIF
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSelectEmailProvider('gmail_oauth')}
+              className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                selectedProvider === 'gmail_oauth'
+                  ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Google Gmail (1 clic)
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSelectEmailProvider('auto')}
+              className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                selectedProvider === 'auto'
+                  ? 'bg-amber-400 text-slate-950 border-amber-400 shadow-xs'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Automatique
+            </button>
+          </div>
+        </div>
+
+        {/* Inline Step-by-Step Resolution for Brevo on Render */}
         {showRenderMailHelp && (
-          <div className="p-4 bg-indigo-50/70 border border-indigo-200 rounded-2xl space-y-3 text-xs text-slate-800">
+          <div className="p-4 bg-emerald-50/60 border border-emerald-200 rounded-2xl space-y-3 text-xs text-slate-800">
             <div className="flex items-start justify-between gap-2">
-              <div className="font-bold text-indigo-950 flex items-center gap-2">
-                <Mail className="w-4 h-4 text-indigo-700 shrink-0" />
+              <div className="font-bold text-emerald-950 flex items-center gap-2">
+                <Zap className="w-4 h-4 text-emerald-700 shrink-0" />
                 <span>
-                  Comment activer l’envoi de factures par mail sur votre site Render (.onrender.com) ?
+                  Configurer Brevo en 4 étapes simples (gratuit · non bloqué par Render)
                 </span>
               </div>
               <button
@@ -337,77 +471,79 @@ export const InvoiceCustomizationManager: React.FC<InvoiceCustomizationManagerPr
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              {/* Option A : Bouton Google Gmail (Firebase Authorized Domain) */}
-              <div className="p-3.5 bg-white rounded-xl border border-indigo-200 space-y-2">
+              {/* Step 1-2: Brevo Account + Sender + API Key */}
+              <div className="p-3.5 bg-white rounded-xl border border-emerald-200 space-y-2">
                 <div className="font-bold text-slate-900">
-                  Méthode 1 (Gratuite · 1 min) · Utiliser le bouton « Sign in with Google »
+                  Étape 1 &amp; 2 · Sur votre compte Brevo (gratuit, 300 mails/jour)
                 </div>
-                <p className="text-[11px] text-slate-600 leading-relaxed">
-                  Par sécurité, Firebase bloque le bouton Google sur un nouveau domaine tant que vous ne l’avez pas autorisé :
-                </p>
-                <ol className="list-decimal pl-4 space-y-1 text-[11px] text-slate-700">
+                <ol className="list-decimal pl-4 space-y-1.5 text-[11px] text-slate-700">
                   <li>
-                    Ouvrez <strong>Firebase Console &gt; Authentication &gt; Settings (Paramètres) &gt; Authorized domains (Domaines autorisés)</strong>.
+                    Créez un compte gratuit sur <strong>brevo.com</strong>.
                   </li>
                   <li>
-                    Cliquez sur <strong>« Ajouter un domaine »</strong> et collez le nom de votre site Render sans <code>https://</code>{' '}
-                    {currentHostname ? (
-                      <>
-                        (ici : <code className="font-mono font-bold bg-indigo-50 px-1 py-0.5 rounded">{currentHostname}</code>)
-                      </>
-                    ) : (
-                      <>(ex: <code className="font-mono font-bold">mon-site.onrender.com</code>)</>
-                    )}
-                    .
+                    Allez dans votre nom en haut à droite &gt; <strong>Expéditeurs, domaines et IP</strong> &gt; <strong>Expéditeurs</strong> &gt; ajoutez et validez votre adresse mail d’envoi (ex: votre Gmail ou email du parc).
                   </li>
                   <li>
-                    Revenez ici et cliquez sur <strong>« Sign in with Google (Relier Gmail) »</strong> : vos mails partent en HTTPS (port 443, jamais bloqué par Render) !
+                    Allez dans votre nom en haut à droite &gt; <strong>SMTP &amp; API</strong> &gt; onglet <strong>Clés API</strong> &gt; cliquez sur <strong>Générer une nouvelle clé API</strong> et copiez la clé (elle commence par <code className="font-mono font-bold bg-slate-100 px-1 rounded">xkeysib-...</code>).
                   </li>
                 </ol>
-                <div className="flex flex-wrap items-center gap-2 pt-1">
+                <div className="pt-1">
                   <a
-                    href={firebaseAuthDomainsUrl}
+                    href="https://app.brevo.com/settings/keys/api"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold inline-flex items-center gap-1.5"
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold inline-flex items-center gap-1.5"
                   >
                     <ExternalLink className="w-3 h-3" />
-                    <span>Ouvrir Firebase (Domaines autorisés)</span>
+                    <span>Ouvrir Brevo (Clés API)</span>
                   </a>
-                  {currentHostname && (
-                    <button
-                      type="button"
-                      onClick={() => handleCopyText(currentHostname, 'render-domain')}
-                      className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Copy className="w-3 h-3" />
-                      <span>
-                        {copiedLink === 'render-domain'
-                          ? 'Domaine copié !'
-                          : `Copier ${currentHostname}`}
-                      </span>
-                    </button>
-                  )}
                 </div>
               </div>
 
-              {/* Option B : Brevo HTTP API on Render Free (bypasses SMTP port 25/465/587 block) */}
+              {/* Step 3-4: Render Environment Variables */}
               <div className="p-3.5 bg-white rounded-xl border border-slate-200 space-y-2">
                 <div className="font-bold text-slate-900">
-                  Méthode 2 (Serveur 24h/24) · Clé API Brevo dans Render &gt; Environment
+                  Étape 3 &amp; 4 · Ajouter les 2 variables dans Render
                 </div>
-                <p className="text-[11px] text-slate-600 leading-relaxed">
-                  <strong>Important :</strong> l’offre gratuite de Render bloque les ports SMTP (<code>25, 465, 587</code>), donc <code>SMTP_HOST=smtp.gmail.com</code> ne peut pas passer sur Render Gratuit. Utilisez Brevo (gratuit jusqu’à 300 mails/jour en HTTPS) :
-                </p>
-                <ol className="list-decimal pl-4 space-y-1 text-[11px] text-slate-700">
+                <ol className="list-decimal pl-4 space-y-1.5 text-[11px] text-slate-700">
                   <li>
-                    Créez un compte gratuit sur <strong>brevo.com</strong>, validez votre adresse d’expéditeur puis copiez une clé API dans <em>SMTP &amp; API &gt; Clés API</em>.
+                    Sur <strong>dashboard.render.com</strong> &gt; ouvrez votre service &gt; menu <strong>Environment</strong> à gauche.
                   </li>
                   <li>
-                    Sur <strong>dashboard.render.com</strong> &gt; votre service &gt; menu <strong>Environment</strong> à gauche &gt; <strong>Add Environment Variable</strong> :
-                    ajoutez <code className="font-mono font-bold">BREVO_API_KEY</code> (votre clé <code>xkeysib-...</code>) et <code className="font-mono font-bold">SMTP_USER</code> (votre email expéditeur validé), puis cliquez sur <strong>Save Changes</strong>.
+                    Ajoutez ces <strong>2 variables</strong> exactement :
                   </li>
                 </ol>
+                <div className="space-y-1.5 pt-0.5">
+                  <div className="flex items-center justify-between gap-2 p-2 bg-slate-50 rounded-lg border border-slate-200 text-[11px]">
+                    <div className="truncate">
+                      <code className="font-mono font-bold text-slate-900">BREVO_API_KEY</code>
+                      <span className="text-slate-500 ml-1.5">= votre clé xkeysib-...</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyText('BREVO_API_KEY', 'var-key')}
+                      className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+                    >
+                      {copiedLink === 'var-key' ? 'Copié !' : 'Copier'}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 p-2 bg-slate-50 rounded-lg border border-slate-200 text-[11px]">
+                    <div className="truncate">
+                      <code className="font-mono font-bold text-slate-900">BREVO_SENDER_EMAIL</code>
+                      <span className="text-slate-500 ml-1.5">= votre email validé</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyText('BREVO_SENDER_EMAIL', 'var-sender')}
+                      className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+                    >
+                      {copiedLink === 'var-sender' ? 'Copié !' : 'Copier'}
+                    </button>
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-600">
+                  Cliquez sur <strong>Save Changes</strong> dans Render : votre site redémarre tout seul en 1 min, puis cliquez sur <strong>Actualiser</strong> ci-dessus et envoyez un test !
+                </p>
               </div>
             </div>
           </div>
@@ -539,19 +675,23 @@ export const InvoiceCustomizationManager: React.FC<InvoiceCustomizationManagerPr
         </div>
       </div>
 
-      {/* Explicit User Confirmation Modal before sending test email via Gmail API */}
+      {/* Explicit User Confirmation Modal before sending test email */}
       {confirmTestModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-5 space-y-4 shadow-2xl">
             <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Send className="w-4 h-4 text-amber-600" />
-              <span>Confirmer l’envoi de l’email de test Gmail ?</span>
+              <span>Confirmer l’envoi de l’email de test ?</span>
             </h4>
             <p className="text-xs text-slate-600 leading-relaxed">
               Vous êtes sur le point d’envoyer la facture de démonstration{' '}
-              <strong>{demoInvoice.invoiceNumber}</strong> par email depuis votre compte{' '}
-              <strong>{gmailState.email || emailStatus?.sender || 'Gmail'}</strong> à l’adresse{' '}
-              <strong className="font-mono">{testRecipient.trim()}</strong>.
+              <strong>{demoInvoice.invoiceNumber}</strong> par email via{' '}
+              <strong>
+                {selectedProvider === 'brevo' || (!gmailState.hasToken && emailStatus?.provider === 'brevo_api')
+                  ? `Brevo (${effectiveBrevoSender || 'expéditeur configuré'})`
+                  : gmailState.email || emailStatus?.sender || 'Gmail'}
+              </strong>{' '}
+              à l’adresse <strong className="font-mono">{testRecipient.trim()}</strong>.
             </p>
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
               <button
@@ -613,57 +753,86 @@ export const InvoiceCustomizationManager: React.FC<InvoiceCustomizationManagerPr
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {/* Option A : Direct 1-click Google OAuth */}
-            <div className="p-5 bg-emerald-50/60 rounded-2xl border border-emerald-200 space-y-3">
-              <div className="inline-block px-2.5 py-0.5 rounded-md bg-emerald-200 text-emerald-950 font-bold text-[11px]">
-                Recommandé · Connexion directe Google Gmail
+            {/* Option A (Recommandé Render) : Brevo API HTTPS */}
+            <div className="p-5 bg-emerald-50/70 rounded-2xl border border-emerald-300 space-y-3">
+              <div className="inline-block px-2.5 py-0.5 rounded-md bg-emerald-600 text-white font-bold text-[11px]">
+                Recommandé sur Render · API Brevo (HTTPS 24h/24)
+              </div>
+              <h4 className="text-sm font-bold text-slate-900">
+                Passer par Brevo (gratuit · 300 factures/jour · jamais bloqué)
+              </h4>
+              <p className="text-slate-600">
+                Render bloque les ports SMTP (<code>465</code> / <code>587</code>), donc Gmail SMTP ne passe pas. Brevo passe par HTTPS (port <code>443</code>) et fonctionne automatiquement sur toutes vos caisses sans jamais avoir besoin de vous reconnecter :
+              </p>
+              <ol className="space-y-1.5 list-decimal pl-4 text-slate-700">
+                <li>
+                  Créez un compte gratuit sur <strong>brevo.com</strong>.
+                </li>
+                <li>
+                  Dans Brevo &gt; <strong>Expéditeurs, domaines et IP &gt; Expéditeurs</strong>, ajoutez et validez votre adresse email d’envoi.
+                </li>
+                <li>
+                  Dans Brevo &gt; <strong>SMTP &amp; API &gt; Clés API</strong>, créez une clé (commence par <code>xkeysib-...</code>).
+                </li>
+                <li>
+                  Dans <strong>Render &gt; votre service &gt; Environment</strong>, ajoutez :
+                </li>
+              </ol>
+              <div className="p-2.5 bg-white rounded-xl border border-emerald-200 font-mono text-[11px] space-y-0.5 text-slate-800">
+                <div>BREVO_API_KEY=xkeysib-votre-cle-brevo</div>
+                <div>BREVO_SENDER_EMAIL=votre-adresse-validee@domaine.fr</div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <a
+                  href="https://app.brevo.com/settings/keys/api"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold inline-flex items-center gap-1.5"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  <span>Ouvrir Brevo</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => handleSelectEmailProvider('brevo')}
+                  className="px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-[11px] font-bold cursor-pointer"
+                >
+                  {selectedProvider === 'brevo' ? '✓ Brevo sélectionné' : 'Sélectionner Brevo'}
+                </button>
+              </div>
+            </div>
+
+            {/* Option B : Direct 1-click Google OAuth */}
+            <div className="p-5 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
+              <div className="inline-block px-2.5 py-0.5 rounded-md bg-slate-200 text-slate-800 font-bold text-[11px]">
+                Alternative · Connexion directe Google Gmail
               </div>
               <h4 className="text-sm font-bold text-slate-900">
                 1 clic avec le bouton « Sign in with Google »
               </h4>
               <ol className="space-y-2 list-decimal pl-4 text-slate-700">
                 <li>
-                  Cliquez sur le bouton <strong>« Sign in with Google (Relier Gmail) »</strong> situé juste au-dessus.
+                  Sur Render, ajoutez d’abord votre domaine <code>.onrender.com</code> dans{' '}
+                  <a
+                    href={firebaseAuthDomainsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-bold underline text-indigo-700"
+                  >
+                    Firebase &gt; Authentication &gt; Domaines autorisés
+                  </a>
+                  {currentHostname ? ` (${currentHostname})` : ''}.
                 </li>
                 <li>
-                  Sélectionnez la boîte Gmail que vous souhaitez utiliser pour votre parc (ex: votre boîte dédiée <em>facturation.monparc@gmail.com</em>).
+                  Cliquez sur <strong>« Sign in with Google (Relier Gmail) »</strong> pour choisir la boîte Gmail d’expédition.
                 </li>
                 <li>
-                  Si vous changez d’adresse Gmail en cours de route, cliquez simplement sur <strong>« Changer »</strong> à côté de l’adresse connectée pour basculer immédiatement sur la nouvelle boîte !
+                  Vous devrez re-cliquer sur le bouton si votre session expire après quelques heures, contrairement à Brevo qui reste actif 24h/24.
                 </li>
               </ol>
               <div className="pt-2">
                 <GoogleGmailConnectButton gmailState={gmailState} />
               </div>
-            </div>
-
-            {/* Option B : Permanent Server Background Brevo / SMTP */}
-            <div className="p-5 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
-              <div className="inline-block px-2.5 py-0.5 rounded-md bg-slate-200 text-slate-800 font-bold text-[11px]">
-                Alternative permanente multi-postes (Render / Serveur)
-              </div>
-              <h4 className="text-sm font-bold text-slate-900">
-                Sur Render Gratuit : utilisez BREVO_API_KEY dans Render &gt; Environment
-              </h4>
-              <p className="text-slate-600">
-                L’hébergement gratuit Render bloque les ports SMTP (465/587), ce qui empêche <code>smtp.gmail.com</code> de répondre. Pour un envoi serveur automatique 24h/24 sur Render sans bouton Google, ajoutez dans <strong>Render &gt; Environment</strong> :
-              </p>
-              <div className="p-2.5 bg-white rounded-xl border border-slate-200 font-mono text-[11px] space-y-0.5 text-slate-800">
-                <div>BREVO_API_KEY=xkeysib-votre-cle-brevo</div>
-                <div>SMTP_USER=votre-adresse-validee@gmail.com</div>
-              </div>
-              <p className="text-[11px] text-slate-500">
-                Astuce : si vous utilisez plutôt le bouton Google ci-dessus sur Render, pensez à ajouter votre domaine <code>.onrender.com</code> dans{' '}
-                <a
-                  href={firebaseAuthDomainsUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-bold underline text-indigo-700"
-                >
-                  Firebase &gt; Authentication &gt; Settings &gt; Domaines autorisés
-                </a>
-                .
-              </p>
             </div>
           </div>
 

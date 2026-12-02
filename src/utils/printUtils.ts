@@ -891,12 +891,13 @@ export const sendInvoiceEmailAutomatically = async (
   order: CompletedOrder,
   invoice: InvoiceDetails,
   config: TicketCustomizationConfig
-): Promise<{ ok: boolean; error?: string; code?: string }> => {
+): Promise<{ ok: boolean; provider?: string; error?: string; code?: string }> => {
   try {
     const { subject, textBody } = formatInvoiceEmailContent(order, invoice, config);
+    const preferredProvider = config.invoiceEmailProvider || 'auto';
 
-    const gmailToken = await getGmailAccessToken();
-    const gmailEmail = getConnectedGmailEmail();
+    const gmailToken = preferredProvider === 'brevo' ? null : await getGmailAccessToken();
+    const gmailEmail = preferredProvider === 'brevo' ? null : getConnectedGmailEmail();
 
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -921,13 +922,19 @@ export const sendInvoiceEmailAutomatically = async (
         subject,
         textBody,
         invoiceNumber: invoice.invoiceNumber,
+        preferredProvider,
         order,
         invoice,
         config,
       }),
     });
 
-    const data = (await response.json()) as { ok?: boolean; error?: string; code?: string };
+    const data = (await response.json()) as {
+      ok?: boolean;
+      provider?: string;
+      error?: string;
+      code?: string;
+    };
     if (!response.ok || !data.ok) {
       if (data.code === 'GMAIL_TOKEN_EXPIRED') {
         clearGmailAccessToken();
@@ -939,7 +946,7 @@ export const sendInvoiceEmailAutomatically = async (
       };
     }
 
-    return { ok: true };
+    return { ok: true, provider: data.provider };
   } catch (err: unknown) {
     return {
       ok: false,

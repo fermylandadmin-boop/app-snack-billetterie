@@ -111,26 +111,31 @@ function normalizeBarcodeCandidates(rawInput: string): string[] {
 
 function getEmailProviderInfo(): {
   configured: boolean;
-  provider: 'smtp' | 'brevo_api' | 'resend_api' | 'none';
+  provider: 'brevo_api' | 'resend_api' | 'smtp' | 'none';
   sender: string | null;
+  brevoConfigured: boolean;
+  brevoSender: string | null;
 } {
+  const brevoKey = process.env.BREVO_API_KEY?.trim();
+  const brevoSenderRaw =
+    process.env.BREVO_SENDER_EMAIL?.trim() ||
+    process.env.SMTP_FROM?.replace(/.*<([^>]+)>.*/, '$1').trim() ||
+    process.env.SMTP_USER?.trim() ||
+    null;
+
   const smtpHost = process.env.SMTP_HOST?.trim();
   const smtpUser = process.env.SMTP_USER?.trim();
   const smtpPass = process.env.SMTP_PASS?.trim();
   const smtpFrom = process.env.SMTP_FROM?.trim() || smtpUser || null;
 
-  if (smtpHost && smtpUser && smtpPass && smtpUser !== 'facturation.monparc@gmail.com') {
-    return { configured: true, provider: 'smtp', sender: smtpFrom };
-  }
-  // Also allow if user explicitly kept facturation.monparc@gmail.com WITH a real password
-  if (smtpHost && smtpUser && smtpPass && smtpPass.length > 0) {
-    return { configured: true, provider: 'smtp', sender: smtpFrom };
-  }
-  if (process.env.BREVO_API_KEY?.trim()) {
+  // Priority 1: Brevo HTTPS API (never blocked by Render's SMTP port restrictions)
+  if (brevoKey) {
     return {
       configured: true,
       provider: 'brevo_api',
-      sender: smtpFrom || 'facturation@monparc.fr',
+      sender: brevoSenderRaw,
+      brevoConfigured: true,
+      brevoSender: brevoSenderRaw,
     };
   }
   if (process.env.RESEND_API_KEY?.trim()) {
@@ -138,10 +143,27 @@ function getEmailProviderInfo(): {
       configured: true,
       provider: 'resend_api',
       sender: smtpFrom || 'onboarding@resend.dev',
+      brevoConfigured: false,
+      brevoSender: null,
+    };
+  }
+  if (smtpHost && smtpUser && smtpPass && smtpPass.length > 0) {
+    return {
+      configured: true,
+      provider: 'smtp',
+      sender: smtpFrom,
+      brevoConfigured: false,
+      brevoSender: null,
     };
   }
 
-  return { configured: false, provider: 'none', sender: null };
+  return {
+    configured: false,
+    provider: 'none',
+    sender: null,
+    brevoConfigured: false,
+    brevoSender: null,
+  };
 }
 
 let lastBilletwebIncrementalUnix: number = 0;
@@ -706,6 +728,8 @@ async function startServer() {
         configured: emailInfo.configured,
         provider: emailInfo.provider,
         sender: emailInfo.sender,
+        brevoConfigured: emailInfo.brevoConfigured,
+        brevoSender: emailInfo.brevoSender,
       },
       billetweb: {
         configured: bwCreds.configured,
@@ -758,6 +782,7 @@ async function startServer() {
         subject,
         textBody,
         invoiceNumber,
+        preferredProvider,
         order,
         invoice,
         config,
@@ -770,12 +795,14 @@ async function startServer() {
         subject?: string;
         textBody?: string;
         invoiceNumber?: string;
+        preferredProvider?: 'auto' | 'brevo' | 'gmail_oauth';
         order?: CompletedOrder;
         invoice?: InvoiceDetails;
         config?: TicketCustomizationConfig;
       };
 
-      if (!to || !to.includes('@')) {
+      const cleanTo = typeof to === 'string' ? to.trim() : '';
+      if (!cleanTo || !cleanTo.includes('@') || /[\r\n]/.test(cleanTo)) {
         res.status(400).json({ error: 'Adresse email destinataire invalide.' });
         return;
       }
@@ -787,16 +814,39 @@ async function startServer() {
         return;
       }
 
+      const safePreference: 'auto' | 'brevo' | 'gmail_oauth' =
+        preferredProvider === 'brevo' || preferredProvider === 'gmail_oauth'
+          ? preferredProvider
+          : 'auto';
+
       const authHeader = req.headers.authorization || '';
-      const gmailBearerToken = authHeader.startsWith('Bearer ')
-        ? authHeader.slice(7).trim()
-        : '';
+      const rawBearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      const gmailBearerToken = safePreference === 'brevo' ? '' : rawBearer;
 
       const emailInfo = getEmailProviderInfo();
+
+      if (safePreference === 'brevo' && !emailInfo.brevoConfigured) {
+        res.status(503).json({
+          error:
+            "Brevo est sélectionné mais la clé BREVO_API_KEY n'est pas encore configurée sur le serveur. Ajoutez BREVO_API_KEY et BREVO_SENDER_EMAIL dans Render > Environment puis redémarrez le service.",
+          code: 'BREVO_NOT_CONFIGURED',
+        });
+        return;
+      }
+
+      if (safePreference === 'gmail_oauth' && !gmailBearerToken) {
+        res.status(401).json({
+          error:
+            'Le mode Gmail est sélectionné mais aucune boîte Google n’est connectée. Cliquez sur « Sign in with Google (Relier Gmail) » ou passez sur Brevo dans Paramètres > Factures.',
+          code: 'GMAIL_NOT_CONNECTED',
+        });
+        return;
+      }
+
       if (!gmailBearerToken && !emailInfo.configured) {
         res.status(503).json({
           error:
-            "Aucun service mail n'est actif. Cliquez sur « Sign in with Google (Relier Gmail) » (pensez à ajouter votre domaine .onrender.com dans Firebase > Authentication > Settings > Authorized domains) OU ajoutez BREVO_API_KEY + SMTP_USER dans Render > Environment.",
+            "Aucun service mail n'est actif. Configurez Brevo (BREVO_API_KEY + BREVO_SENDER_EMAIL dans Render > Environment) ou cliquez sur « Sign in with Google (Relier Gmail) ».",
           code: 'EMAIL_NOT_CONFIGURED',
         });
         return;
@@ -844,7 +894,7 @@ async function startServer() {
 
         const compiled = await streamTransport.sendMail({
           ...(formattedFrom ? { from: formattedFrom } : {}),
-          to: to.trim(),
+          to: cleanTo,
           ...(bcc && bcc.includes('@') ? { bcc: bcc.trim() } : {}),
           ...(replyTo && replyTo.includes('@') ? { replyTo: replyTo.trim() } : {}),
           subject: finalSubject,
@@ -894,11 +944,11 @@ async function startServer() {
           throw new Error(`Erreur API Gmail (${gmailResp.status}): ${errPayload}`);
         }
 
-        res.json({ ok: true, provider: 'gmail_oauth', sentTo: to.trim(), filename: pdfFilename });
+        res.json({ ok: true, provider: 'gmail_oauth', sentTo: cleanTo, filename: pdfFilename });
         return;
       }
 
-      if (emailInfo.provider === 'smtp') {
+      if (safePreference !== 'brevo' && emailInfo.provider === 'smtp') {
         const port = parseInt(process.env.SMTP_PORT || '465', 10) || 465;
         const secure = port === 465;
         const transporter = nodemailer.createTransport({
@@ -923,7 +973,7 @@ async function startServer() {
 
         await transporter.sendMail({
           from: formattedFrom,
-          to: to.trim(),
+          to: cleanTo,
           ...(bcc && bcc.includes('@') ? { bcc: bcc.trim() } : {}),
           ...(replyTo && replyTo.includes('@') ? { replyTo: replyTo.trim() } : {}),
           subject: finalSubject,
@@ -938,16 +988,36 @@ async function startServer() {
           ],
         });
 
-        res.json({ ok: true, provider: 'smtp', sentTo: to.trim(), filename: pdfFilename });
+        res.json({ ok: true, provider: 'smtp', sentTo: cleanTo, filename: pdfFilename });
         return;
       }
 
-      if (emailInfo.provider === 'brevo_api') {
-        const brevoKey = process.env.BREVO_API_KEY!.trim();
+      if (safePreference === 'brevo' || (!gmailBearerToken && emailInfo.provider === 'brevo_api')) {
+        const brevoKey = process.env.BREVO_API_KEY?.trim();
+        if (!brevoKey) {
+          res.status(503).json({
+            error:
+              "Clé BREVO_API_KEY manquante sur le serveur. Ajoutez-la dans Render > Environment.",
+            code: 'BREVO_NOT_CONFIGURED',
+          });
+          return;
+        }
+
         const senderEmail =
+          process.env.BREVO_SENDER_EMAIL?.trim() ||
           process.env.SMTP_USER?.trim() ||
           process.env.SMTP_FROM?.replace(/.*<([^>]+)>.*/, '$1').trim() ||
-          'facturation@monparc.fr';
+          (config.email && config.email.includes('@') ? config.email.trim() : '') ||
+          (replyTo && replyTo.includes('@') ? replyTo.trim() : '');
+
+        if (!senderEmail || !senderEmail.includes('@')) {
+          res.status(400).json({
+            error:
+              "Adresse d'expéditeur Brevo manquante : ajoutez BREVO_SENDER_EMAIL dans Render > Environment (ou renseignez votre email d'établissement dans Paramètres > Factures) avec l'adresse validée sur Brevo.",
+            code: 'BREVO_SENDER_MISSING',
+          });
+          return;
+        }
 
         const brevoResp = await fetch('https://api.brevo.com/v3/smtp/email', {
           method: 'POST',
@@ -958,10 +1028,10 @@ async function startServer() {
           },
           body: JSON.stringify({
             sender: {
-              name: senderName || 'Service Facturation',
+              name: senderName || config.invoiceCompanyName || config.storeName || 'Facturation',
               email: senderEmail,
             },
-            to: [{ email: to.trim() }],
+            to: [{ email: cleanTo }],
             ...(bcc && bcc.includes('@') ? { bcc: [{ email: bcc.trim() }] } : {}),
             ...(replyTo && replyTo.includes('@') ? { replyTo: { email: replyTo.trim() } } : {}),
             subject: finalSubject,
@@ -978,10 +1048,28 @@ async function startServer() {
 
         if (!brevoResp.ok) {
           const errText = await brevoResp.text();
-          throw new Error(`Erreur Brevo (${brevoResp.status}): ${errText}`);
+          let brevoDetail = errText;
+          try {
+            const parsed = JSON.parse(errText) as { message?: string; code?: string };
+            if (parsed?.message) brevoDetail = parsed.message;
+          } catch {
+            // keep raw text
+          }
+
+          if (brevoResp.status === 401) {
+            throw new Error(
+              'Clé API Brevo refusée (401). Vérifiez la valeur de BREVO_API_KEY dans Render > Environment.'
+            );
+          }
+          if (/sender|not valid|unverified/i.test(brevoDetail)) {
+            throw new Error(
+              `Adresse expéditeur « ${senderEmail} » non validée sur Brevo. Dans Brevo > Expéditeurs, domaines et IP > Expéditeurs, validez cette adresse puis réessayez.`
+            );
+          }
+          throw new Error(`Erreur Brevo (${brevoResp.status}) : ${brevoDetail}`);
         }
 
-        res.json({ ok: true, provider: 'brevo_api', sentTo: to.trim(), filename: pdfFilename });
+        res.json({ ok: true, provider: 'brevo_api', sentTo: cleanTo, filename: pdfFilename });
         return;
       }
 
@@ -999,7 +1087,7 @@ async function startServer() {
           },
           body: JSON.stringify({
             from: fromHeader,
-            to: [to.trim()],
+            to: [cleanTo],
             ...(bcc && bcc.includes('@') ? { bcc: [bcc.trim()] } : {}),
             ...(replyTo && replyTo.includes('@') ? { reply_to: replyTo.trim() } : {}),
             subject: finalSubject,
@@ -1019,7 +1107,7 @@ async function startServer() {
           throw new Error(`Erreur Resend (${resendResp.status}): ${errText}`);
         }
 
-        res.json({ ok: true, provider: 'resend_api', sentTo: to.trim(), filename: pdfFilename });
+        res.json({ ok: true, provider: 'resend_api', sentTo: cleanTo, filename: pdfFilename });
         return;
       }
 

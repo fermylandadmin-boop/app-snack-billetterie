@@ -71,6 +71,8 @@ export const SendInvoiceModal: React.FC<SendInvoiceModalProps> = ({
   const [sentSuccess, setSentSuccess] = useState(false);
   const [validationError, setValidationError] = useState('');
   const [emailConfigured, setEmailConfigured] = useState<boolean | null>(null);
+  const [emailProvider, setEmailProvider] = useState<string>('none');
+  const [brevoConfigured, setBrevoConfigured] = useState<boolean>(false);
   const [senderLabel, setSenderLabel] = useState<string | null>(null);
   const [gmailState, setGmailState] = useState<GmailAuthState>({
     user: null,
@@ -132,12 +134,20 @@ export const SendInvoiceModal: React.FC<SendInvoiceModalProps> = ({
       .then((r) => r.json())
       .then((data) => {
         setEmailConfigured(Boolean(data?.email?.configured));
-        setSenderLabel(data?.email?.sender || null);
+        setEmailProvider(data?.email?.provider || 'none');
+        setBrevoConfigured(Boolean(data?.email?.brevoConfigured));
+        setSenderLabel(
+          data?.email?.brevoSender ||
+            data?.email?.sender ||
+            (effectiveConfig.email?.includes('@') ? effectiveConfig.email : null)
+        );
       })
       .catch(() => {
         setEmailConfigured(false);
+        setEmailProvider('none');
+        setBrevoConfigured(false);
       });
-  }, [isOpen, order]);
+  }, [isOpen, order, effectiveConfig.email]);
 
   const combinedClientName = useMemo(() => {
     return (
@@ -304,9 +314,29 @@ export const SendInvoiceModal: React.FC<SendInvoiceModalProps> = ({
                   </span>
                 </div>
 
-                {gmailState.hasToken && gmailState.email ? (
+                {effectiveConfig.invoiceEmailProvider === 'brevo' ? (
+                  brevoConfigured ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold text-[11px]">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>Brevo actif{senderLabel ? ` (${senderLabel})` : ''}</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 font-semibold text-[11px]">
+                      <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span>Brevo non configuré (BREVO_API_KEY manquante)</span>
+                    </span>
+                  )
+                ) : effectiveConfig.invoiceEmailProvider !== 'gmail_oauth' &&
+                  emailConfigured === true &&
+                  emailProvider === 'brevo_api' &&
+                  !gmailState.hasToken ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold text-[11px]">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>Brevo actif{senderLabel ? ` (${senderLabel})` : ''}</span>
+                  </span>
+                ) : gmailState.hasToken && gmailState.email ? (
                   <GoogleGmailConnectButton gmailState={gmailState} compact />
-                ) : emailConfigured === true ? (
+                ) : emailConfigured === true && effectiveConfig.invoiceEmailProvider !== 'gmail_oauth' ? (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold text-[11px]">
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                     <span>Envoi actif{senderLabel ? ` (${senderLabel})` : ''}</span>

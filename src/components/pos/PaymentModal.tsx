@@ -106,11 +106,39 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
     hasToken: false,
     email: null,
   });
+  const [serverEmailStatus, setServerEmailStatus] = useState<{
+    configured: boolean;
+    provider: string;
+    brevoConfigured: boolean;
+    sender: string | null;
+  }>({
+    configured: false,
+    provider: 'none',
+    brevoConfigured: false,
+    sender: null,
+  });
 
   useEffect(() => {
     const unsubscribe = subscribeToGmailAuth(setGmailState);
     return unsubscribe;
   }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    fetch('/api/integrations/status')
+      .then((r) => r.json())
+      .then((data) => {
+        if (data?.email) {
+          setServerEmailStatus({
+            configured: Boolean(data.email.configured),
+            provider: data.email.provider || 'none',
+            brevoConfigured: Boolean(data.email.brevoConfigured),
+            sender: data.email.brevoSender || data.email.sender || null,
+          });
+        }
+      })
+      .catch(() => {});
+  }, [isOpen]);
 
   // Check if order contains savory items (including chosen savory items inside a step-by-step formula)
   const hasSavory = items.some(
@@ -910,8 +938,23 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                       <Mail className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                       <span>Facture PDF par e-mail (optionnel)</span>
                     </span>
-                    {!gmailState.hasToken && (
-                      <GoogleGmailConnectButton gmailState={gmailState} compact />
+                    {ticketConfig.invoiceEmailProvider === 'brevo' ||
+                    (ticketConfig.invoiceEmailProvider !== 'gmail_oauth' &&
+                      serverEmailStatus.brevoConfigured &&
+                      !gmailState.hasToken) ? (
+                      serverEmailStatus.brevoConfigured ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-[10px]">
+                          ✓ Envoi Brevo actif{serverEmailStatus.sender ? ` (${serverEmailStatus.sender})` : ''}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 font-bold text-[10px]">
+                          Brevo non configuré (voir Admin &gt; Factures)
+                        </span>
+                      )
+                    ) : (
+                      !gmailState.hasToken && (
+                        <GoogleGmailConnectButton gmailState={gmailState} compact />
+                      )
                     )}
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">

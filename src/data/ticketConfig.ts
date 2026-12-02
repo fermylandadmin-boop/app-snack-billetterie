@@ -42,6 +42,7 @@ export const DEFAULT_TICKET_CONFIG: TicketCustomizationConfig = {
   invoiceEmailBodyTemplate:
     "Bonjour {client},\n\nVeuillez trouver ci-joint votre facture acquittée N° {numero_facture} d'un montant de {total} € TTC relative à votre passage du {date} au {nom_parc}.\n\nNous vous remercions chaleureusement pour votre venue !\n\nCordialement,\nL'équipe {nom_parc}",
   invoiceAutoSendOnCheckout: true,
+  invoiceEmailProvider: 'auto',
   // Configuration Liaison Billetweb & Scanette
   billetwebEnabled: true,
   billetwebGlobalScannerListener: true,
